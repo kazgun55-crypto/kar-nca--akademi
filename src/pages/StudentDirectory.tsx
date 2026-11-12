@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { MoreVertical, Eye, ChevronLeft, ChevronRight, Users, Trash2, Edit, AlertTriangle, CheckCircle2, X, Mail } from 'lucide-react';
+import { MoreVertical, Eye, ChevronLeft, ChevronRight, Users, Trash2, Edit, AlertTriangle, CheckCircle2, X, Mail, Camera, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { saveStudentToFirestore, deleteStudentFromFirestore, subscribeStudents, subscribeTeachers } from '../lib/firestoreService';
+import { saveStudentToFirestore, deleteStudentFromFirestore, subscribeStudents, subscribeTeachers, updateStudentAvatar } from '../lib/firestoreService';
+import { getStudentAvatarUrl } from '../lib/avatarUtils';
+import { AvatarPickerModal } from '../components/AvatarPickerModal';
 
 export function StudentDirectory() {
   const [students, setStudents] = useState<any[]>([]);
@@ -13,6 +15,7 @@ export function StudentDirectory() {
   const [editingStudent, setEditingStudent] = useState<any | null>(null);
   const [deletingStudent, setDeletingStudent] = useState<any | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [avatarModalStudent, setAvatarModalStudent] = useState<any | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -145,8 +148,20 @@ export function StudentDirectory() {
                 <tr key={student.id} className="group hover:bg-surface-container-low transition-colors">
                   <td className="px-8 py-6">
                     <div className="flex items-center gap-4">
-                      <div className="h-10 w-10 rounded-full bg-surface-container-highest overflow-hidden ring-2 ring-white">
-                        <img src={student.avatar || student.image || 'https://picsum.photos/seed/s1/100/100'} alt={student.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                      <div 
+                        onClick={() => setAvatarModalStudent(student)}
+                        className="h-10 w-10 rounded-full bg-surface-container-highest overflow-hidden ring-2 ring-white/80 hover:ring-primary cursor-pointer transition-all hover:scale-105 shrink-0 relative group"
+                        title="Profil resmini veya sevimli avatarını değiştir"
+                      >
+                        <img 
+                          src={getStudentAvatarUrl(student.avatar || student.image, student.id, student.name)} 
+                          alt={student.name} 
+                          className="w-full h-full object-cover" 
+                          referrerPolicy="no-referrer" 
+                        />
+                        <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
+                          <Camera className="w-3.5 h-3.5" />
+                        </div>
                       </div>
                       <div>
                         <p className="font-bold text-on-surface">{student.name}</p>
@@ -266,6 +281,28 @@ export function StudentDirectory() {
               </div>
 
               <form onSubmit={handleSaveEdit} className="space-y-4">
+                {/* Avatar Preview & Change Option */}
+                <div className="flex items-center gap-4 p-3 bg-surface-container-high rounded-2xl">
+                  <div className="w-14 h-14 rounded-2xl overflow-hidden ring-2 ring-primary/20 shrink-0 bg-white/40">
+                    <img
+                      src={getStudentAvatarUrl(editingStudent.avatar || editingStudent.image, editingStudent.id, editingStudent.name)}
+                      alt={editingStudent.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-on-surface">Öğrenci Profil Resmi & Avatarı</p>
+                    <button
+                      type="button"
+                      onClick={() => setAvatarModalStudent(editingStudent)}
+                      className="text-xs font-bold text-primary hover:underline flex items-center gap-1 mt-0.5 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Avatarı veya Fotoğrafı Değiştir
+                    </button>
+                  </div>
+                </div>
+
                 <div className="space-y-1">
                   <label className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Ad Soyad</label>
                   <input 
@@ -410,6 +447,28 @@ export function StudentDirectory() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Avatar Picker Modal */}
+      {avatarModalStudent && (
+        <AvatarPickerModal
+          isOpen={Boolean(avatarModalStudent)}
+          onClose={() => setAvatarModalStudent(null)}
+          currentAvatar={avatarModalStudent.avatar || avatarModalStudent.image}
+          studentName={avatarModalStudent.name}
+          studentId={avatarModalStudent.id}
+          onSelectAvatar={async (newAvatarUrl) => {
+            await updateStudentAvatar(avatarModalStudent.id, newAvatarUrl);
+            setStudents((prev) =>
+              prev.map((s) => (s.id === avatarModalStudent.id ? { ...s, avatar: newAvatarUrl, image: newAvatarUrl } : s))
+            );
+            if (editingStudent && editingStudent.id === avatarModalStudent.id) {
+              setEditingStudent({ ...editingStudent, avatar: newAvatarUrl, image: newAvatarUrl });
+            }
+            showToast(`${avatarModalStudent.name} profil resmi güncellendi! ✨`);
+            setAvatarModalStudent(null);
+          }}
+        />
+      )}
     </div>
   );
 }

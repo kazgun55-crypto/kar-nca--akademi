@@ -649,6 +649,86 @@ export async function updateStudentTeacherId(studentId: string, teacherId: strin
   }
 }
 
+export async function updateStudentAvatar(studentId: string, avatarUrl: string): Promise<boolean> {
+  const cleanId = (studentId || (typeof localStorage !== 'undefined' ? localStorage.getItem('currentUserId') : '') || '1').trim();
+  if (!cleanId) return false;
+
+  let canonicalId = cleanId;
+  try {
+    const student = await getStudentById(cleanId);
+    if (student && student.id) {
+      canonicalId = student.id;
+    }
+  } catch {}
+
+  try {
+    // 1. Update Firestore students doc
+    await setDoc(doc(db, 'students', canonicalId), {
+      avatar: avatarUrl,
+      image: avatarUrl,
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+
+    // 2. Also update users doc if present
+    try {
+      await setDoc(doc(db, 'users', canonicalId), {
+        avatar: avatarUrl,
+        image: avatarUrl
+      }, { merge: true });
+    } catch {}
+
+    // 3. Update localStorage students cache
+    try {
+      const existing = JSON.parse(localStorage.getItem('students') || '[]');
+      const updated = existing.map((s: any) => {
+        if (s.id === canonicalId || s.id === cleanId || s.username === cleanId) {
+          return { ...s, avatar: avatarUrl, image: avatarUrl };
+        }
+        return s;
+      });
+      localStorage.setItem('students', JSON.stringify(updated));
+    } catch {}
+
+    // 4. Save direct key for rapid local lookup
+    try {
+      localStorage.setItem(`student_avatar_${canonicalId}`, avatarUrl);
+      localStorage.setItem(`student_avatar_${cleanId}`, avatarUrl);
+    } catch {}
+
+    // 5. Broadcast custom event and storage event so active pages refresh immediately
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('student-avatar-updated', {
+        detail: { studentId: canonicalId, avatar: avatarUrl }
+      }));
+      window.dispatchEvent(new Event('storage'));
+    }
+
+    return true;
+  } catch (err) {
+    console.error('Error updating student avatar in Firestore:', err);
+    // Still save locally even if offline
+    try {
+      localStorage.setItem(`student_avatar_${canonicalId}`, avatarUrl);
+      localStorage.setItem(`student_avatar_${cleanId}`, avatarUrl);
+      const existing = JSON.parse(localStorage.getItem('students') || '[]');
+      const updated = existing.map((s: any) => {
+        if (s.id === canonicalId || s.id === cleanId) {
+          return { ...s, avatar: avatarUrl, image: avatarUrl };
+        }
+        return s;
+      });
+      localStorage.setItem('students', JSON.stringify(updated));
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('student-avatar-updated', {
+          detail: { studentId: canonicalId, avatar: avatarUrl }
+        }));
+        window.dispatchEvent(new Event('storage'));
+      }
+    } catch {}
+    return true;
+  }
+}
+
 // Helper function to sanitize any object for Firestore (strips undefined fields to prevent Firestore errors)
 export function cleanForFirestore<T>(data: T): T {
   if (data === undefined) return null as any;

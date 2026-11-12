@@ -43,6 +43,7 @@ import {
   Subject 
 } from '../lib/curriculum';
 import { calculateNetScore } from '../lib/utils';
+import { getStudentAvatarUrl } from '../lib/avatarUtils';
 import { getStudentTrials, saveStudentTrials } from '../lib/firestoreService';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 
@@ -1655,9 +1656,10 @@ export function AllStudentsTrialOverview({
                     <td className="py-3.5 px-5">
                       <div className="flex items-center gap-3">
                         <img
-                          src={st.avatar || `https://picsum.photos/seed/${st.id}/100/100`}
+                          src={getStudentAvatarUrl(st.avatar, st.id, st.name)}
                           alt={st.name}
-                          className="w-9 h-9 rounded-full object-cover border border-outline-variant/20 shrink-0"
+                          className="w-9 h-9 rounded-full object-cover border border-outline-variant/20 shrink-0 bg-surface-container-high"
+                          referrerPolicy="no-referrer"
                         />
                         <div className="min-w-0">
                           <p className="font-extrabold text-on-surface text-sm truncate">{st.name}</p>

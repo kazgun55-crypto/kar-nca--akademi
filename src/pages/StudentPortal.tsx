@@ -5,7 +5,7 @@ import {
   ShieldCheck, CheckCircle2, Youtube, Archive, Trash2, History, X, RotateCcw, 
   Timer, ClipboardCheck, ArrowRight, Sparkles, Target, Award, Minus, Plus, Quote,
   RefreshCw, Cloud, Smartphone, LayoutGrid, ListFilter, Check, Share2, Copy, Users, ExternalLink,
-  ChevronLeft, ChevronRight, Eye, Grid, Bell, Lightbulb, PlayCircle, Clock, LogOut
+  ChevronLeft, ChevronRight, Eye, Grid, Bell, Lightbulb, PlayCircle, Clock, LogOut, Camera
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { parseVideoUrl, getYoutubeId } from '../lib/videoUtils';
@@ -27,13 +27,16 @@ import {
   DailyStudySummary,
   StudentStudySession,
   StudentResource,
-  subscribeStudentResources
+  subscribeStudentResources,
+  updateStudentAvatar
 } from '../lib/firestoreService';
 import { calculateWeeklyQuestionStats, getTaskQuestionCount, getTaskSolvedCount, WeeklyQuestionStats, calculateNetScore } from '../lib/utils';
 import { db } from '../lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
+import { AvatarPickerModal } from '../components/AvatarPickerModal';
+import { getStudentAvatarUrl } from '../lib/avatarUtils';
 
 interface Task {
   id: string;
@@ -79,6 +82,8 @@ export function StudentPortal() {
   const [studentName, setStudentName] = useState('Öğrenci');
   const [studentGrade, setStudentGrade] = useState('');
   const [studentId, setStudentId] = useState('');
+  const [studentAvatar, setStudentAvatar] = useState<string>('');
+  const [showAvatarModal, setShowAvatarModal] = useState<boolean>(false);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [todayTasks, setTodayTasks] = useState<Task[]>([]);
   const [archivedPrograms, setArchivedPrograms] = useState<ArchivedProgram[]>([]);
@@ -564,6 +569,7 @@ export function StudentPortal() {
       if (studentDoc) {
         setStudentName(studentDoc.name || 'Öğrenci');
         setStudentGrade(studentDoc.grade || '');
+        setStudentAvatar(getStudentAvatarUrl(studentDoc.avatar || studentDoc.image, studentDoc.id || id, studentDoc.name));
         setCountdown(getExamCountdownForGrade(studentDoc.grade || ''));
         if (studentDoc.weeklyQuestionGoal || studentDoc.weeklyTargetQuestions) {
           setWeeklyQuestionGoal(Number(studentDoc.weeklyQuestionGoal || studentDoc.weeklyTargetQuestions));
@@ -579,6 +585,8 @@ export function StudentPortal() {
         if (Array.isArray(studentDoc.archivedPrograms)) {
           setArchivedPrograms(studentDoc.archivedPrograms);
         }
+      } else {
+        setStudentAvatar(getStudentAvatarUrl(undefined, id, 'Öğrenci'));
       }
     } catch (err) {
       console.warn('Student profile fetch error:', err);
@@ -759,6 +767,26 @@ export function StudentPortal() {
       setIsSyncing(false);
     }
   };
+
+  const handleUpdateAvatar = async (newAvatarUrl: string) => {
+    const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
+    setStudentAvatar(newAvatarUrl);
+    await updateStudentAvatar(targetStudentId, newAvatarUrl);
+    setSyncToast('Profil resmin başarıyla kaydedildi! ✨');
+    setTimeout(() => setSyncToast(null), 3000);
+  };
+
+  useEffect(() => {
+    const handleAvatarUpdate = (e: any) => {
+      if (e.detail && (!e.detail.studentId || e.detail.studentId === studentId)) {
+        if (e.detail.avatar) {
+          setStudentAvatar(e.detail.avatar);
+        }
+      }
+    };
+    window.addEventListener('student-avatar-updated', handleAvatarUpdate);
+    return () => window.removeEventListener('student-avatar-updated', handleAvatarUpdate);
+  }, [studentId]);
 
   const toggleTask = async (taskId: string) => {
     const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
@@ -1072,12 +1100,32 @@ export function StudentPortal() {
     <div className="space-y-8 pb-20">
       {/* Top Bar: Cloud Sync, Student Switcher & Direct Sharing Link */}
       <div className="bg-surface-container-low border border-outline-variant/15 p-4 rounded-2xl sm:rounded-3xl flex flex-wrap items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-bold">
-            <Users className="w-5 h-5" />
+        <div className="flex items-center gap-3.5">
+          {/* Interactive Student Avatar with cute hover & camera edit button */}
+          <div 
+            onClick={() => setShowAvatarModal(true)}
+            className="relative group cursor-pointer"
+            title="Profil resmini veya sevimli avatarını değiştirmek için tıkla ✨"
+          >
+            <div className="w-12 h-12 rounded-2xl overflow-hidden ring-2 ring-primary/30 group-hover:ring-primary shadow-sm bg-surface-container-high transition-all group-hover:scale-105 flex items-center justify-center">
+              <img
+                src={getStudentAvatarUrl(studentAvatar, studentId, studentName)}
+                alt={studentName}
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <button 
+              type="button"
+              className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform"
+              aria-label="Profil resmini değiştir"
+            >
+              <Camera className="w-3 h-3" />
+            </button>
           </div>
+
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Aktif Öğrenci:</span>
               <span className="text-sm font-extrabold text-on-surface">{studentName}</span>
               {studentGrade && (
@@ -1085,10 +1133,19 @@ export function StudentPortal() {
                   {studentGrade}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setShowAvatarModal(true)}
+                className="text-[11px] font-bold text-primary hover:text-primary-hover hover:underline flex items-center gap-1 transition-colors"
+                title="Avatar seç veya kendi resmini yükle"
+              >
+                <Sparkles className="w-3 h-3" />
+                Avatar Değiştir
+              </button>
             </div>
             <p className="text-[11px] text-on-surface-variant flex items-center gap-1 mt-0.5">
               <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Bulut Senkronize • Canlı Öğretmen Programı</span>
+              <span>Bulut Senkronize • Canlı Öğrenci Portalı</span>
             </p>
           </div>
         </div>
@@ -1131,12 +1188,20 @@ export function StudentPortal() {
                             switchStudent(s.id);
                             setStudentSearchQuery('');
                           }}
-                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
+                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-between gap-2 ${
                             s.id === studentId ? 'bg-primary text-white' : 'hover:bg-surface-container-high text-on-surface'
                           }`}
                         >
-                          <span className="truncate">{s.name}</span>
-                          <span className="text-[10px] opacity-75">{s.grade}</span>
+                          <div className="flex items-center gap-2 truncate">
+                            <img
+                              src={getStudentAvatarUrl(s.avatar || s.image, s.id, s.name)}
+                              alt={s.name}
+                              className="w-6 h-6 rounded-full object-cover shrink-0 ring-1 ring-white/20 bg-surface-container-highest"
+                              referrerPolicy="no-referrer"
+                            />
+                            <span className="truncate">{s.name}</span>
+                          </div>
+                          <span className="text-[10px] opacity-75 shrink-0">{s.grade}</span>
                         </button>
                       ))}
                     {allStudents.filter((s) => (s.name || '').toLowerCase().includes(studentSearchQuery.toLowerCase())).length === 0 && (
@@ -4731,6 +4796,16 @@ export function StudentPortal() {
           </div>
         </div>
       )}
+
+      {/* Profil Resmi & Avatar Seçim Modalı */}
+      <AvatarPickerModal
+        isOpen={showAvatarModal}
+        onClose={() => setShowAvatarModal(false)}
+        currentAvatar={studentAvatar}
+        studentName={studentName}
+        studentId={studentId}
+        onSelectAvatar={handleUpdateAvatar}
+      />
     </div>
   );
 }

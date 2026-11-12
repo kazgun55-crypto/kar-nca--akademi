@@ -24,15 +24,19 @@ import {
   saveStudentResource,
   deleteStudentResource,
   DailyStudySummary,
-  StudentStudySession
+  StudentStudySession,
+  updateStudentAvatar
 } from '../lib/firestoreService';
 import { calculateWeeklyQuestionStats, getTaskQuestionCount, getTaskSolvedCount, WeeklyQuestionStats, calculateNetScore } from '../lib/utils';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { StudentTrialAnalysis, AllStudentsTrialOverview } from '../components/StudentTrialAnalysis';
+import { AvatarPickerModal } from '../components/AvatarPickerModal';
+import { getStudentAvatarUrl } from '../lib/avatarUtils';
 import { 
   Users, 
   Search, 
+  Camera, 
   Calendar, 
   TrendingUp, 
   Plus, 
@@ -119,6 +123,7 @@ export function MyStudents() {
   const [students, setStudents] = useState<Student[]>([]);
   const [allDirectoryStudents, setAllDirectoryStudents] = useState<any[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [showTeacherAvatarModal, setShowTeacherAvatarModal] = useState<boolean>(false);
   const [view, setView] = useState<'list' | 'details'>('list');
   const [activeTab, setActiveTab] = useState<'program' | 'trials' | 'analytics' | 'books' | 'resources'>('program');
   const [mainViewMode, setMainViewMode] = useState<'cards' | 'trial_tracking'>('cards');
@@ -1226,8 +1231,8 @@ export function MyStudents() {
                   >
                     <div className="flex items-center justify-between mb-6">
                       <div className="flex items-center gap-4">
-                        <div className="h-16 w-16 rounded-2xl overflow-hidden ring-4 ring-primary/5">
-                          <img src={student.avatar} alt={student.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                        <div className="h-16 w-16 rounded-2xl overflow-hidden ring-4 ring-primary/5 bg-surface-container-high shrink-0">
+                          <img src={getStudentAvatarUrl(student.avatar, student.id, student.name)} alt={student.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                         </div>
                         <div>
                           <h4 className="font-bold text-lg text-on-surface group-hover:text-primary transition-colors">{student.name}</h4>
@@ -1418,11 +1423,34 @@ export function MyStudents() {
 
             {/* Student Profile Summary */}
             <div className="bg-surface-container-lowest p-8 rounded-[3rem] border border-outline-variant/10 shadow-sm flex flex-col md:flex-row items-center gap-8">
-              <div className="h-24 w-24 rounded-[2rem] overflow-hidden ring-4 ring-primary/10">
-                <img src={selectedStudent?.avatar} alt={selectedStudent?.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+              <div 
+                onClick={() => setShowTeacherAvatarModal(true)}
+                className="h-24 w-24 rounded-[2rem] overflow-hidden ring-4 ring-primary/10 bg-surface-container-high shrink-0 cursor-pointer relative group shadow-sm"
+                title="Öğrencinin profil resmini veya sevimli avatarını değiştirmek için tıkla"
+              >
+                <img 
+                  src={getStudentAvatarUrl(selectedStudent?.avatar, selectedStudent?.id, selectedStudent?.name)} 
+                  alt={selectedStudent?.name} 
+                  className="w-full h-full object-cover transition-transform group-hover:scale-105" 
+                  referrerPolicy="no-referrer" 
+                />
+                <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
+                  <Camera className="w-6 h-6" />
+                </div>
               </div>
               <div className="text-center md:text-left flex-grow">
-                <h3 className="text-3xl font-black text-on-surface">{selectedStudent?.name}</h3>
+                <div className="flex items-center justify-center md:justify-start gap-3 flex-wrap">
+                  <h3 className="text-3xl font-black text-on-surface">{selectedStudent?.name}</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowTeacherAvatarModal(true)}
+                    className="text-xs font-bold text-primary hover:text-primary-hover hover:underline flex items-center gap-1 cursor-pointer bg-primary/5 px-2.5 py-1 rounded-full border border-primary/20"
+                    title="Avatarını seç veya fotoğraf yükle"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Avatarı Değiştir
+                  </button>
+                </div>
                 <div className="flex items-center justify-center md:justify-start gap-2 mt-1">
                   <p className="text-on-surface-variant font-bold">{selectedStudent?.grade} Öğrencisi</p>
                   {(Boolean(selectedStudent?.grade) && (selectedStudent!.grade.includes('9') || selectedStudent!.grade.includes('10'))) && (
@@ -4175,6 +4203,24 @@ export function MyStudents() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Öğrenci Profil Resmi / Avatar Seçim Modalı */}
+      {selectedStudent && (
+        <AvatarPickerModal
+          isOpen={showTeacherAvatarModal}
+          onClose={() => setShowTeacherAvatarModal(false)}
+          currentAvatar={selectedStudent.avatar}
+          studentName={selectedStudent.name}
+          studentId={selectedStudent.id}
+          onSelectAvatar={async (newAvatarUrl) => {
+            await updateStudentAvatar(selectedStudent.id, newAvatarUrl);
+            setSelectedStudent((prev) => prev ? { ...prev, avatar: newAvatarUrl } : null);
+            setStudents((prev) => prev.map((s) => s.id === selectedStudent.id ? { ...s, avatar: newAvatarUrl } : s));
+            showToast(`${selectedStudent.name} profil resmi güncellendi! ✨`);
+            setShowTeacherAvatarModal(false);
+          }}
+        />
+      )}
     </div>
   );
 }

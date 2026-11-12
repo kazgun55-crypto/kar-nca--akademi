@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { UserPlus, ShieldCheck, Sparkles, User, School, AtSign, Lock, Eye, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { UserPlus, ShieldCheck, Sparkles, User, School, AtSign, Lock, Eye, ArrowRight, CheckCircle2, Camera, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { saveStudentToFirestore, getTeachersFromFirestore } from '../lib/firestoreService';
+import { AvatarPickerModal } from '../components/AvatarPickerModal';
+import { CUTE_AVATARS, getStudentAvatarUrl } from '../lib/avatarUtils';
 
 export function AddStudent() {
   const [formData, setFormData] = useState({
@@ -11,6 +13,8 @@ export function AddStudent() {
     password: '',
     teacherId: ''
   });
+  const [selectedAvatar, setSelectedAvatar] = useState<string>(CUTE_AVATARS[0].url);
+  const [showAvatarModal, setShowAvatarModal] = useState<boolean>(false);
   const [teachers, setTeachers] = useState<any[]>([]);
   const [showSuccess, setShowSuccess] = useState(false);
   const userRole = localStorage.getItem('userRole') || 'teacher';
@@ -30,6 +34,7 @@ export function AddStudent() {
 
     // For teachers, strictly enforce that teacherId is always their own id
     const finalTeacherId = userRole === 'teacher' ? currentUserId : formData.teacherId;
+    const finalAvatar = selectedAvatar || getStudentAvatarUrl('', formData.username, formData.name);
 
     const newStudent = {
       id: Math.random().toString(36).substr(2, 9),
@@ -40,7 +45,8 @@ export function AddStudent() {
       email: `${formData.username}@okul.com`,
       teacherId: finalTeacherId,
       lastTrialScore: 0,
-      avatar: `https://picsum.photos/seed/${formData.username}/100/100`,
+      avatar: finalAvatar,
+      image: finalAvatar,
       role: 'student'
     };
 
@@ -55,6 +61,7 @@ export function AddStudent() {
       password: '', 
       teacherId: userRole === 'teacher' ? currentUserId : '' 
     });
+    setSelectedAvatar(CUTE_AVATARS[0].url);
     setTimeout(() => setShowSuccess(false), 3000);
   };
 
@@ -100,6 +107,52 @@ export function AddStudent() {
 
           <form onSubmit={handleSubmit} className="space-y-8">
             <div className="space-y-6">
+              {/* Profil Resmi & Tatlı Avatar Seçimi */}
+              <div className="p-4 bg-surface-container-high/60 border border-outline-variant/15 rounded-3xl flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div 
+                    onClick={() => setShowAvatarModal(true)}
+                    className="w-16 h-16 rounded-2xl overflow-hidden ring-2 ring-primary/40 bg-white/70 shadow-sm shrink-0 cursor-pointer hover:scale-105 transition-transform relative group flex items-center justify-center"
+                    title="Avatarı değiştir veya resim yükle"
+                  >
+                    <img 
+                      src={selectedAvatar} 
+                      alt="Seçili Avatar" 
+                      className="w-full h-full object-cover" 
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
+                      <Camera className="w-5 h-5" />
+                    </div>
+                  </div>
+                  <div>
+                    <h5 className="text-sm font-bold text-on-surface">Öğrenci Profil Resmi & Avatarı</h5>
+                    <p className="text-xs text-on-surface-variant">Yaşına uygun sevimli bir avatar seçin veya fotoğraf yükleyin.</p>
+                    <button
+                      type="button"
+                      onClick={() => setShowAvatarModal(true)}
+                      className="text-xs font-bold text-primary hover:text-primary-hover hover:underline flex items-center gap-1.5 mt-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Avatarı veya Fotoğrafı Seç ✨
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const rnd = CUTE_AVATARS[Math.floor(Math.random() * CUTE_AVATARS.length)];
+                    setSelectedAvatar(rnd.url);
+                  }}
+                  className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 bg-surface-container-highest hover:bg-surface-container-low text-on-surface text-xs font-bold rounded-xl transition-all"
+                  title="Rastgele sevimli bir avatar ata"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-primary" />
+                  Rastgele 🎲
+                </button>
+              </div>
+
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant ml-1">Ad Soyad</label>
                 <div className="relative group">
@@ -259,6 +312,18 @@ export function AddStudent() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Avatar Picker Modal */}
+      <AvatarPickerModal
+        isOpen={showAvatarModal}
+        onClose={() => setShowAvatarModal(false)}
+        currentAvatar={selectedAvatar}
+        studentName={formData.name || 'Yeni Öğrenci'}
+        onSelectAvatar={(newAvatarUrl) => {
+          setSelectedAvatar(newAvatarUrl);
+          setShowAvatarModal(false);
+        }}
+      />
     </div>
   );
 }

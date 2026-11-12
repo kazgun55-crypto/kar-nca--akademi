@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { calculateWeeklyQuestionStats } from '../lib/utils';
 import { subscribeStudents, subscribeTeachers } from '../lib/firestoreService';
+import { getStudentAvatarUrl } from '../lib/avatarUtils';
 
 export interface StudentLeaderboardProps {
   embedded?: boolean; // When embedded inside Dashboard.tsx
@@ -304,7 +305,7 @@ export function StudentLeaderboard({ embedded = false, initialGroupFilter = 'all
       return {
         id: student.id,
         name: student.name || 'İsimsiz Öğrenci',
-        avatar: student.avatar || student.image || `https://picsum.photos/seed/${student.id}/100/100`,
+        avatar: getStudentAvatarUrl(student.avatar || student.image, student.id, student.name),
         grade: exactClass,
         normalizedGroup: groupingMode === 'cohort' ? normalized : exactClass,
         branch: student.branch || (student.grade?.includes('Say') ? 'Sayısal' : student.grade?.includes('EA') ? 'Eşit Ağırlık' : 'Genel'),
