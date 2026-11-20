@@ -19,7 +19,10 @@ import {
   Target,
   ArrowRight,
   User,
-  GraduationCap
+  GraduationCap,
+  ChevronDown,
+  ChevronUp,
+  FolderOpen
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -31,6 +34,7 @@ import {
   getStudentById
 } from '../lib/firestoreService';
 import { getSubjectsForGrade } from '../lib/curriculum';
+import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
 
 const POPULAR_PUBLISHERS = [
   '3D Yayınları',
@@ -72,8 +76,13 @@ export function Resources() {
   const currentUserId = localStorage.getItem('currentUserId') || '1';
   const currentUserName = localStorage.getItem('currentUserName') || 'Öğrenci';
 
+  // Read optional URL params (?studentId=...&newSubject=...&subject=...)
+  const urlParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const paramStudentId = urlParams.get('studentId');
+  const paramSubject = urlParams.get('newSubject') || urlParams.get('subject');
+
   // State for active student (for teachers/admins to switch between students)
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(currentUserId);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(paramStudentId || currentUserId);
   const [activeStudentName, setActiveStudentName] = useState<string>(currentUserName);
   const [activeStudentGrade, setActiveStudentGrade] = useState<string>('12. Sınıf');
   const [availableStudents, setAvailableStudents] = useState<any[]>([]);
@@ -82,8 +91,18 @@ export function Resources() {
   const [resources, setResources] = useState<StudentResource[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
+  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>(paramSubject || 'Matematik');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
+  const [showPopupViewer, setShowPopupViewer] = useState<boolean>(false);
+
+  // Inline Subject-Specific Quick Add State
+  const [inlineBookName, setInlineBookName] = useState<string>('');
+  const [inlinePublisher, setInlinePublisher] = useState<string>('');
+  const [inlineTotalQ, setInlineTotalQ] = useState<string>('');
+  const [inlineStatus, setInlineStatus] = useState<'active' | 'completed' | 'new' | 'paused'>('active');
+  const [isInlineSaving, setIsInlineSaving] = useState<boolean>(false);
+  const [customSubjectDraft, setCustomSubjectDraft] = useState<string>('');
 
   // Modal states
   const [showModal, setShowModal] = useState<boolean>(false);
@@ -97,7 +116,7 @@ export function Resources() {
 
   // Form state
   const [formData, setFormData] = useState({
-    subject: 'Matematik',
+    subject: paramSubject || 'Matematik',
     customSubject: '',
     name: '',
     publisher: '',
@@ -117,7 +136,7 @@ export function Resources() {
     if (userRole === 'teacher' || userRole === 'admin') {
       const unsub = subscribeStudents((list) => {
         setAvailableStudents(list);
-        if (list.length > 0 && selectedStudentId === currentUserId) {
+        if (list.length > 0 && !paramStudentId && selectedStudentId === currentUserId) {
           const first = list[0];
           setSelectedStudentId(first.id);
           setActiveStudentName(first.name);
@@ -126,7 +145,7 @@ export function Resources() {
       });
       return () => unsub();
     }
-  }, [userRole]);
+  }, [userRole, paramStudentId]);
 
   // 2. Fetch student details when selectedStudentId changes
   useEffect(() => {
@@ -154,15 +173,34 @@ export function Resources() {
   // Dynamic available subjects for this student
   const subjectList = useMemo(() => {
     const curriculumSubjects = getSubjectsForGrade(activeStudentGrade).map(s => s.name);
-    const merged = Array.from(new Set([...curriculumSubjects, ...DEFAULT_SUBJECTS]));
+    const existingSubj = resources.map(r => r.subject).filter(Boolean);
+    const merged = Array.from(new Set([...curriculumSubjects, ...DEFAULT_SUBJECTS, ...existingSubj]));
     return merged;
-  }, [activeStudentGrade]);
+  }, [activeStudentGrade, resources]);
+
+  // Ensure initial selected subject is valid for student grade if no param provided
+  useEffect(() => {
+    if (!paramSubject && subjectList.length > 0 && selectedSubjectFilter !== 'all' && !subjectList.includes(selectedSubjectFilter)) {
+      setSelectedSubjectFilter(subjectList[0]);
+    }
+  }, [subjectList, paramSubject]);
 
   // Distinct subjects currently in student's resources
   const existingResourceSubjects = useMemo(() => {
     const set = new Set(resources.map(r => r.subject));
     return Array.from(set);
   }, [resources]);
+
+  // Auto-expand subjects that have resources when viewing "all"
+  useEffect(() => {
+    setExpandedSubjects((prev) => {
+      const next = { ...prev };
+      existingResourceSubjects.forEach((sub) => {
+        if (next[sub] === undefined) next[sub] = true;
+      });
+      return next;
+    });
+  }, [existingResourceSubjects]);
 
   // Filtered resources
   const filteredResources = useMemo(() => {
@@ -306,6 +344,53 @@ export function Resources() {
     setProgressModalTarget(null);
   };
 
+  // Inline Subject-Specific Quick Add Handler
+  const handleInlineAddResource = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetSubj =
+      selectedSubjectFilter === '__custom__'
+        ? customSubjectDraft.trim() || 'Genel'
+        : selectedSubjectFilter;
+
+    if (!inlineBookName.trim()) {
+      showToast('Lütfen kaynak / kitap adını giriniz.');
+      return;
+    }
+
+    setIsInlineSaving(true);
+    try {
+      const totalQ = inlineTotalQ ? parseInt(inlineTotalQ, 10) : undefined;
+      await saveStudentResource(selectedStudentId, {
+        subject: targetSubj,
+        name: inlineBookName.trim(),
+        publisher: inlinePublisher.trim() || undefined,
+        status: inlineStatus,
+        totalQuestions: totalQ && !isNaN(totalQ) ? totalQ : undefined,
+        createdAt: new Date().toISOString()
+      });
+      showToast(`"${inlineBookName.trim()}" (${targetSubj}) eklendi! 📚✨`);
+      setInlineBookName('');
+      setInlinePublisher('');
+      setInlineTotalQ('');
+      if (selectedSubjectFilter === '__custom__') {
+        setSelectedSubjectFilter(targetSubj);
+        setCustomSubjectDraft('');
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Kaynak eklenirken bir hata oluştu.');
+    } finally {
+      setIsInlineSaving(false);
+    }
+  };
+
+  const toggleSubjectAccordion = (subj: string) => {
+    setExpandedSubjects((prev) => ({
+      ...prev,
+      [subj]: prev[subj] === undefined ? false : !prev[subj]
+    }));
+  };
+
   const getSubjectColor = (subject: string) => {
     const s = (subject || '').toLowerCase();
     if (s.includes('matematik')) return 'bg-blue-500/10 text-blue-700 border-blue-500/30';
@@ -398,11 +483,19 @@ export function Resources() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => handleOpenAddModal()}
+              onClick={() => setShowPopupViewer(true)}
+              className="px-5 py-3.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer backdrop-blur-md"
+            >
+              <FolderOpen className="w-4 h-4" />
+              <span>Açılır Pencere (Ders Ders Gör)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenAddModal(selectedSubjectFilter !== 'all' && selectedSubjectFilter !== '__custom__' ? selectedSubjectFilter : undefined)}
               className="px-6 py-3.5 bg-white text-primary hover:bg-white/90 active:scale-95 rounded-2xl font-black text-sm shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Yeni Kaynak Ekle</span>
+              <span>Detaylı Kaynak Ekle</span>
             </button>
           </div>
         </div>
@@ -488,120 +581,433 @@ export function Resources() {
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-surface-container-lowest p-5 rounded-3xl border border-outline-variant/10 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          {/* Search */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-on-surface-variant absolute left-4 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Kaynak adı, ders veya yayınevi ara (örn: 3D, Apotemi, Limit)..."
-              className="w-full pl-11 pr-4 py-3 bg-surface-container-high rounded-2xl text-xs sm:text-sm font-bold text-on-surface border-none outline-none focus:ring-2 focus:ring-primary"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-surface-container-highest rounded-full text-on-surface-variant"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+      {/* Step 1: Subject-by-Subject Selection Bar (Ders Ders Seç & Kaynak Gir) */}
+      <div className="bg-surface-container-lowest p-5 sm:p-6 rounded-3xl border border-outline-variant/10 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm sm:text-base font-black text-on-surface flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-primary" />
+              <span>1. Ders Seçin ve Kaynak Girin</span>
+            </h2>
+            <p className="text-xs text-on-surface-variant">
+              Hangi dersin soru bankalarını görmek veya eklemek istiyorsanız o dersi seçin.
+            </p>
           </div>
 
-          {/* Status Filter */}
           <div className="flex items-center gap-2 shrink-0">
-            <Filter className="w-4 h-4 text-on-surface-variant" />
             <select
-              value={selectedStatusFilter}
-              onChange={(e) => setSelectedStatusFilter(e.target.value)}
-              className="px-4 py-3 bg-surface-container-high rounded-2xl text-xs font-bold text-on-surface border border-outline-variant/10 outline-none focus:ring-2 focus:ring-primary"
+              value={selectedSubjectFilter}
+              onChange={(e) => setSelectedSubjectFilter(e.target.value)}
+              className="px-4 py-2.5 bg-surface-container-high rounded-2xl text-xs font-extrabold text-on-surface border border-outline-variant/15 outline-none focus:ring-2 focus:ring-primary cursor-pointer"
             >
-              <option value="all">Tüm Durumlar</option>
-              <option value="active">Aktif Çözülen</option>
-              <option value="new">Yeni Başlandı</option>
-              <option value="completed">Bitti / Tamamlandı</option>
-              <option value="paused">Beklemede</option>
+              <option value="all">📂 Tüm Dersler (Açılır Pencereler) ({resources.length})</option>
+              {subjectList.map((subj) => {
+                const count = resources.filter(r => r.subject === subj).length;
+                return (
+                  <option key={subj} value={subj}>
+                    📘 {subj} ({count} Kaynak)
+                  </option>
+                );
+              })}
+              <option value="__custom__">+ Farklı Ders Adı Gir...</option>
             </select>
           </div>
         </div>
 
-        {/* Subject Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar pt-1">
+        {/* Clickable Subject Grid Pills */}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
             onClick={() => setSelectedSubjectFilter('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${
+            className={`px-3.5 py-2 rounded-2xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
               selectedSubjectFilter === 'all'
-                ? 'bg-primary text-white shadow-xs'
+                ? 'bg-primary text-white shadow-sm'
                 : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest'
             }`}
           >
-            Tüm Dersler ({resources.length})
+            <Layers className="w-3.5 h-3.5" />
+            <span>Tüm Dersler ({resources.length})</span>
           </button>
 
           {subjectList.map((subj) => {
             const count = resources.filter(r => r.subject === subj).length;
-            if (count === 0 && !existingResourceSubjects.includes(subj)) return null;
+            const isActive = selectedSubjectFilter === subj;
             return (
               <button
                 key={subj}
                 type="button"
                 onClick={() => setSelectedSubjectFilter(subj)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                  selectedSubjectFilter === subj
-                    ? 'bg-primary text-white shadow-xs font-black'
-                    : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest'
+                className={`px-3.5 py-2 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                  isActive
+                    ? 'bg-primary text-white border-primary shadow-sm font-black'
+                    : count > 0
+                    ? 'bg-primary/5 text-on-surface border-primary/20 hover:bg-primary/10'
+                    : 'bg-surface-container-high text-on-surface-variant border-transparent hover:text-on-surface hover:bg-surface-container-highest'
                 }`}
               >
                 <span>{subj}</span>
-                {count > 0 && (
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                    selectedSubjectFilter === subj ? 'bg-white/20 text-white' : 'bg-primary/10 text-primary'
-                  }`}>
-                    {count}
-                  </span>
-                )}
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  isActive ? 'bg-white/25 text-white' : count > 0 ? 'bg-primary/15 text-primary' : 'bg-surface-container-highest text-on-surface-variant'
+                }`}>
+                  {count}
+                </span>
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setSelectedSubjectFilter('__custom__')}
+            className={`px-3 py-2 rounded-2xl text-xs font-bold transition-all cursor-pointer border border-dashed ${
+              selectedSubjectFilter === '__custom__'
+                ? 'bg-primary text-white border-primary'
+                : 'border-primary/30 text-primary hover:bg-primary/5'
+            }`}
+          >
+            + Farklı Ders
+          </button>
+        </div>
+
+        {/* Inline Quick-Entry Panel for Selected Subject */}
+        {selectedSubjectFilter !== 'all' && (
+          <form
+            onSubmit={handleInlineAddResource}
+            className="mt-3 p-4 sm:p-5 bg-gradient-to-br from-primary/5 via-primary/[0.03] to-emerald-500/5 rounded-3xl border border-primary/20 space-y-3.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-xl text-xs font-black bg-primary text-white">
+                  {selectedSubjectFilter === '__custom__' ? 'Özel Ders' : selectedSubjectFilter}
+                </span>
+                <h3 className="text-sm font-black text-on-surface">
+                  Dersi İçin Yeni Kaynak Ekle
+                </h3>
+              </div>
+              <span className="text-[11px] font-bold text-on-surface-variant">
+                Seçili derse doğrudan soru bankası veya fasikül ekleyin
+              </span>
+            </div>
+
+            {selectedSubjectFilter === '__custom__' && (
+              <div>
+                <input
+                  type="text"
+                  value={customSubjectDraft}
+                  onChange={(e) => setCustomSubjectDraft(e.target.value)}
+                  placeholder="Ders adını yazın (Örn: Mantık, Paragraf, İnkılap Tarihi)..."
+                  className="w-full px-4 py-2.5 bg-surface-container-lowest rounded-xl text-xs font-bold text-on-surface border border-outline-variant/20 outline-none focus:ring-2 focus:ring-primary"
+                  required
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-5">
+                <input
+                  type="text"
+                  value={inlineBookName}
+                  onChange={(e) => setInlineBookName(e.target.value)}
+                  placeholder={`Örn: 3D ${selectedSubjectFilter === '__custom__' ? 'Ders' : selectedSubjectFilter} Soru Bankası`}
+                  className="w-full px-4 py-3 bg-surface-container-lowest rounded-2xl text-xs sm:text-sm font-bold text-on-surface border border-outline-variant/20 outline-none focus:ring-2 focus:ring-primary"
+                  required
+                />
+              </div>
+              <div className="md:col-span-3">
+                <input
+                  type="text"
+                  value={inlinePublisher}
+                  onChange={(e) => setInlinePublisher(e.target.value)}
+                  placeholder="Yayınevi (Örn: Bilgi Sarmal)"
+                  className="w-full px-4 py-3 bg-surface-container-lowest rounded-2xl text-xs sm:text-sm font-bold text-on-surface border border-outline-variant/20 outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <input
+                  type="number"
+                  min="0"
+                  value={inlineTotalQ}
+                  onChange={(e) => setInlineTotalQ(e.target.value)}
+                  placeholder="Top. Soru"
+                  className="w-full px-3.5 py-3 bg-surface-container-lowest rounded-2xl text-xs sm:text-sm font-bold text-on-surface border border-outline-variant/20 outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <button
+                  type="submit"
+                  disabled={isInlineSaving}
+                  className="w-full h-full py-3 px-4 bg-primary hover:bg-primary/90 text-white rounded-2xl text-xs font-black shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isInlineSaving ? 'Ekleniyor...' : 'Ekle'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[10px] font-bold text-on-surface-variant mr-1">Hızlı Yayınevi:</span>
+                {POPULAR_PUBLISHERS.slice(0, 7).map((pub) => (
+                  <button
+                    key={pub}
+                    type="button"
+                    onClick={() => setInlinePublisher(pub)}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                      inlinePublisher === pub
+                        ? 'bg-primary text-white'
+                        : 'bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high border border-outline-variant/15'
+                    }`}
+                  >
+                    {pub}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold text-on-surface-variant">Durum:</span>
+                <select
+                  value={inlineStatus}
+                  onChange={(e) => setInlineStatus(e.target.value as any)}
+                  className="px-2.5 py-1 bg-surface-container-lowest rounded-lg text-[11px] font-bold text-on-surface border border-outline-variant/15 outline-none"
+                >
+                  <option value="active">Aktif Çözülüyor</option>
+                  <option value="new">Yeni Başlandı</option>
+                  <option value="completed">Bitti</option>
+                  <option value="paused">Beklemede</option>
+                </select>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="bg-surface-container-lowest p-4 sm:p-5 rounded-3xl border border-outline-variant/10 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+        {/* Search */}
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-on-surface-variant absolute left-4 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Kaynak adı, ders veya yayınevi ara (örn: 3D, Apotemi, Limit)..."
+            className="w-full pl-11 pr-4 py-3 bg-surface-container-high rounded-2xl text-xs sm:text-sm font-bold text-on-surface border-none outline-none focus:ring-2 focus:ring-primary"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-surface-container-highest rounded-full text-on-surface-variant"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Status Filter */}
+        <div className="flex items-center gap-2 shrink-0">
+          <Filter className="w-4 h-4 text-on-surface-variant" />
+          <select
+            value={selectedStatusFilter}
+            onChange={(e) => setSelectedStatusFilter(e.target.value)}
+            className="px-4 py-3 bg-surface-container-high rounded-2xl text-xs font-bold text-on-surface border border-outline-variant/10 outline-none focus:ring-2 focus:ring-primary"
+          >
+            <option value="all">Tüm Durumlar</option>
+            <option value="active">Aktif Çözülen</option>
+            <option value="new">Yeni Başlandı</option>
+            <option value="completed">Bitti / Tamamlandı</option>
+            <option value="paused">Beklemede</option>
+          </select>
         </div>
       </div>
 
-      {/* Resources Cards Grid */}
+      {/* Resources Display: Single Subject Grid OR Subject Accordions (Açılır Pencereler) */}
       {loading ? (
         <div className="py-20 text-center space-y-3">
           <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm font-bold text-on-surface-variant">Kaynaklar yükleniyor...</p>
         </div>
+      ) : selectedSubjectFilter === 'all' ? (
+        (() => {
+          // Group filtered resources by subject
+          const grouped: Record<string, StudentResource[]> = {};
+          filteredResources.forEach((res) => {
+            const key = res.subject || 'Genel';
+            if (!grouped[key]) grouped[key] = [];
+            grouped[key].push(res);
+          });
+          const entries = Object.entries(grouped).sort((a, b) => b[1].length - a[1].length);
+
+          if (entries.length === 0) {
+            return (
+              <div className="p-12 sm:p-16 bg-surface-container-lowest rounded-[2.5rem] border border-outline-variant/15 text-center space-y-4">
+                <div className="w-16 h-16 rounded-3xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+                  <BookMarked className="w-8 h-8" />
+                </div>
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h3 className="text-lg font-black text-on-surface">Henüz kaynak eklenmemiş</h3>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    Yukarıdan bir ders seçerek (örneğin Matematik, Türkçe, Fizik) soru bankalarınızı kolayca ekleyebilirsiniz.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubjectFilter(subjectList[0] || 'Matematik')}
+                  className="px-6 py-3 bg-primary hover:bg-primary/90 text-white rounded-2xl font-black text-xs transition-all shadow-md inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Ders Seç ve İlk Kaynağı Ekle</span>
+                </button>
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-4">
+              {entries.map(([subj, items]) => {
+                const isExpanded = expandedSubjects[subj] !== false;
+                const totalQSub = items.reduce((sum, r) => sum + (r.totalQuestions || 0), 0);
+                const solvedQSub = items.reduce((sum, r) => sum + (r.solvedQuestions || 0), 0);
+
+                return (
+                  <div
+                    key={subj}
+                    className="bg-surface-container-lowest rounded-[2rem] border border-outline-variant/15 shadow-xs overflow-hidden"
+                  >
+                    {/* Accordion Header */}
+                    <div
+                      onClick={() => toggleSubjectAccordion(subj)}
+                      className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-surface-container-low/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className={`px-3.5 py-1.5 rounded-xl text-xs font-black border ${getSubjectColor(subj)}`}>
+                          {subj}
+                        </span>
+                        <span className="text-xs font-extrabold text-on-surface">
+                          {items.length} Kaynak
+                        </span>
+                        {totalQSub > 0 && (
+                          <span className="text-[11px] font-bold text-on-surface-variant bg-surface-container-high px-2.5 py-0.5 rounded-full">
+                            {solvedQSub} / {totalQSub} Soru
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedSubjectFilter(subj);
+                          }}
+                          className="px-3 py-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-white rounded-xl text-[11px] font-black transition-all flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{subj} Kaynağı Ekle</span>
+                        </button>
+                        <div className="p-1.5 rounded-xl bg-surface-container-high text-on-surface-variant">
+                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Accordion Body */}
+                    {isExpanded && (
+                      <div className="p-4 sm:p-5 pt-0 border-t border-outline-variant/10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
+                        {items.map((res) => {
+                          const hasQuestionData = Boolean(res.totalQuestions || res.solvedQuestions);
+                          const totalQ = res.totalQuestions || 0;
+                          const solvedQ = res.solvedQuestions || 0;
+                          const percent = totalQ > 0 ? Math.min(100, Math.round((solvedQ / totalQ) * 100)) : 0;
+
+                          return (
+                            <div
+                              key={res.id}
+                              className="bg-surface-container-low/60 p-4 sm:p-5 rounded-3xl border border-outline-variant/15 hover:border-primary/30 transition-all flex flex-col justify-between space-y-3 group"
+                            >
+                              <div className="space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  {getStatusBadge(res.status)}
+                                  <span className="text-[10px] font-bold text-on-surface-variant">
+                                    {res.publisher || 'Kaynak'}
+                                  </span>
+                                </div>
+                                <h4 className="text-base font-black text-on-surface group-hover:text-primary transition-colors leading-snug">
+                                  {res.name}
+                                </h4>
+                                {hasQuestionData && (
+                                  <div className="p-2.5 bg-surface-container-lowest rounded-xl border border-outline-variant/10 space-y-1.5">
+                                    <div className="flex items-center justify-between text-[11px] font-bold">
+                                      <span className="text-on-surface-variant">Çözülen:</span>
+                                      <span className="text-primary font-black">
+                                        {solvedQ} / {totalQ > 0 ? totalQ : '?'} {totalQ > 0 && `(%${percent})`}
+                                      </span>
+                                    </div>
+                                    {totalQ > 0 && (
+                                      <div className="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+                                        <div
+                                          className="h-full bg-gradient-to-r from-primary to-emerald-500 rounded-full"
+                                          style={{ width: `${percent}%` }}
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="pt-2 border-t border-outline-variant/10 flex items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setProgressModalTarget(res)}
+                                  className="px-2.5 py-1 bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>İlerleme Gir</span>
+                                </button>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditModal(res)}
+                                    className="p-1.5 hover:bg-surface-container-high text-on-surface-variant hover:text-primary rounded-lg transition-all cursor-pointer"
+                                    title="Düzenle"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteResource(res.id, res.name)}
+                                    className="p-1.5 hover:bg-rose-50 text-on-surface-variant hover:text-rose-600 rounded-lg transition-all cursor-pointer"
+                                    title="Sil"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()
       ) : filteredResources.length === 0 ? (
-        <div className="p-12 sm:p-16 bg-surface-container-lowest rounded-[2.5rem] border border-outline-variant/15 text-center space-y-4">
-          <div className="w-16 h-16 rounded-3xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
-            <BookMarked className="w-8 h-8" />
+        <div className="p-10 sm:p-14 bg-surface-container-lowest rounded-[2.5rem] border border-outline-variant/15 text-center space-y-3">
+          <div className="w-14 h-14 rounded-3xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+            <BookMarked className="w-7 h-7" />
           </div>
-          <div className="space-y-1.5 max-w-md mx-auto">
-            <h3 className="text-lg font-black text-on-surface">
-              {searchQuery || selectedSubjectFilter !== 'all' || selectedStatusFilter !== 'all'
-                ? 'Aradığınız kriterlere uygun kaynak bulunamadı'
-                : 'Henüz kaynak eklenmemiş'}
+          <div className="space-y-1 max-w-md mx-auto">
+            <h3 className="text-base sm:text-lg font-black text-on-surface">
+              {selectedSubjectFilter === '__custom__'
+                ? 'Yukarıya yeni ders adını ve kaynağını yazarak ekleyin'
+                : `${selectedSubjectFilter} dersi için henüz kaynak girilmemiş`}
             </h3>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              {searchQuery || selectedSubjectFilter !== 'all' || selectedStatusFilter !== 'all'
-                ? 'Filtreleri temizleyerek veya arama kelimesini değiştirerek tekrar deneyebilirsiniz.'
-                : 'Çözdüğün soru bankalarını ve ders kitaplarını ekle; öğretmenin ödev verirken dersine ait kaynakları anında görsün.'}
+              Yukarıdaki hızlı ekleme kutusunu kullanarak bu derste çözdüğünüz soru bankalarını hemen ekleyebilirsiniz.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => handleOpenAddModal(selectedSubjectFilter !== 'all' ? selectedSubjectFilter : undefined)}
-            className="px-6 py-3 bg-primary hover:bg-primary/90 text-white rounded-2xl font-black text-xs transition-all shadow-md inline-flex items-center gap-2 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>İlk Kaynağını Ekle</span>
-          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -1018,6 +1424,19 @@ export function Resources() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Ders Ders Kaynakları Görme & Ekleme Açılır Penceresi */}
+      <SubjectResourcesModal
+        isOpen={showPopupViewer}
+        onClose={() => setShowPopupViewer(false)}
+        studentId={selectedStudentId}
+        studentName={activeStudentName}
+        studentGrade={activeStudentGrade}
+        resources={resources}
+        initialSubject={selectedSubjectFilter === '__custom__' ? 'all' : selectedSubjectFilter}
+        allowEdit={true}
+        onToast={showToast}
+      />
     </div>
   );
 }

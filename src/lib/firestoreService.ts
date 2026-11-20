@@ -1465,13 +1465,28 @@ export async function saveStudentResource(
     updatedAt: now
   };
 
-  // 1. Update localStorage cache immediately
+  // 1. Update localStorage cache immediately (and load from Firestore if local cache is empty to avoid overwriting)
   const localKey = `student_resources_${canonicalId}`;
   let existingList: StudentResource[] = [];
   try {
     const raw = localStorage.getItem(localKey);
     if (raw) existingList = JSON.parse(raw);
   } catch {}
+
+  if (existingList.length === 0) {
+    try {
+      const q = query(collection(db, 'study_resources'), where('studentId', '==', canonicalId));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        existingList = snap.docs.map(d => ({ id: d.id, ...d.data() } as StudentResource));
+      } else {
+        const sDoc = await getDoc(doc(db, 'students', canonicalId));
+        if (sDoc.exists() && Array.isArray(sDoc.data()?.studyResources)) {
+          existingList = sDoc.data().studyResources;
+        }
+      }
+    } catch {}
+  }
   
   const filtered = existingList.filter(r => r.id !== resourceId);
   const updatedList = [fullResource, ...filtered];
@@ -1520,6 +1535,21 @@ export async function deleteStudentResource(studentId: string, resourceId: strin
     const raw = localStorage.getItem(localKey);
     if (raw) existingList = JSON.parse(raw);
   } catch {}
+
+  if (existingList.length === 0) {
+    try {
+      const q = query(collection(db, 'study_resources'), where('studentId', '==', canonicalId));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        existingList = snap.docs.map(d => ({ id: d.id, ...d.data() } as StudentResource));
+      } else {
+        const sDoc = await getDoc(doc(db, 'students', canonicalId));
+        if (sDoc.exists() && Array.isArray(sDoc.data()?.studyResources)) {
+          existingList = sDoc.data().studyResources;
+        }
+      }
+    } catch {}
+  }
 
   const updatedList = existingList.filter(r => r.id !== resourceId);
   localStorage.setItem(localKey, JSON.stringify(updatedList));

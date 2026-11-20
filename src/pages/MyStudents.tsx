@@ -32,6 +32,7 @@ import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { StudentTrialAnalysis, AllStudentsTrialOverview } from '../components/StudentTrialAnalysis';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
+import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
 import { getStudentAvatarUrl } from '../lib/avatarUtils';
 import { 
   Users, 
@@ -41,6 +42,9 @@ import {
   TrendingUp, 
   Plus, 
   ChevronRight, 
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
   BookOpen, 
   PlayCircle, 
   CheckCircle2, 
@@ -130,6 +134,10 @@ export function MyStudents() {
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [studentBooks, setStudentBooks] = useState<StudentBook[]>([]);
   const [studentResources, setStudentResources] = useState<StudentResource[]>([]);
+  const [showResourcesPopup, setShowResourcesPopup] = useState<boolean>(false);
+  const [resourcesPopupSubject, setResourcesPopupSubject] = useState<string>('all');
+  const [teacherResourceFilter, setTeacherResourceFilter] = useState<string>('all');
+  const [collapsedTeacherSubjects, setCollapsedTeacherSubjects] = useState<Record<string, boolean>>({});
   const [teacherMeetings, setTeacherMeetings] = useState<TeacherMeeting[]>([]);
 
   const userRole = localStorage.getItem('userRole') || 'teacher';
@@ -1462,6 +1470,19 @@ export function MyStudents() {
               </div>
               <div className="flex flex-wrap items-center gap-4">
                 <button 
+                  type="button"
+                  onClick={() => {
+                    setResourcesPopupSubject('all');
+                    setShowResourcesPopup(true);
+                  }}
+                  className="bg-amber-500/15 hover:bg-amber-500/25 text-amber-950 border border-amber-500/30 px-5 py-4 rounded-3xl font-bold hover:scale-105 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+                  title="Öğrencinin hangi dersten hangi kaynağı kullandığını açılır pencerede görüntüle"
+                >
+                  <BookMarked className="w-5 h-5 text-amber-700" />
+                  <span>Ders Kaynakları ({studentResources.length})</span>
+                </button>
+
+                <button 
                   onClick={() => {
                     setMeetingModalMode('record_done');
                     setShowMeetingModal(true);
@@ -1989,7 +2010,7 @@ export function MyStudents() {
                   </span>
                   <h4 className="text-2xl font-black">{selectedStudent?.name} Soru Kaynakları</h4>
                   <p className="text-xs text-white/80 font-medium">
-                    Öğrencinin kendi portalından veya sizin tarafınızdan sisteme girilen tüm soru bankaları ve ders föyleri.
+                    Hangi derste hangi kaynak olduğunu açılır pencere veya ders başlıkları altından inceleyin ve ödev atayın.
                   </p>
                 </div>
 
@@ -1997,30 +2018,32 @@ export function MyStudents() {
                   <button
                     type="button"
                     onClick={() => {
-                      const subj = prompt('Ders adı (Örn: Matematik, Fizik, Türkçe):') || 'Matematik';
-                      const name = prompt('Kaynak / Kitap Adı (Örn: 3D TYT Matematik SB):');
-                      if (name && name.trim()) {
-                        const pub = prompt('Yayınevi (İsteğe bağlı):') || '';
-                        saveStudentResource(selectedStudent!.id, {
-                          subject: subj.trim(),
-                          name: name.trim(),
-                          publisher: pub.trim() || undefined,
-                          status: 'active'
-                        }).then(() => showToast('Kaynak başarıyla eklendi! 📚'));
-                      }
+                      setResourcesPopupSubject(teacherResourceFilter !== 'all' ? teacherResourceFilter : 'all');
+                      setShowResourcesPopup(true);
                     }}
                     className="px-4 py-2.5 bg-white text-primary rounded-xl text-xs font-black hover:bg-white/90 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Yeni Kaynak Ekle</span>
+                    <span>Ders Seç & Kaynak Ekle</span>
                   </button>
-                  <a
-                    href={`/resources?studentId=${selectedStudent?.id}`}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResourcesPopupSubject(teacherResourceFilter !== 'all' ? teacherResourceFilter : 'all');
+                      setShowResourcesPopup(true);
+                    }}
+                    className="px-4 py-2.5 bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-white rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    <span>Açılır Pencere</span>
+                  </button>
+                  <NavLink
+                    to={`/resources?studentId=${selectedStudent?.id}`}
                     className="px-4 py-2.5 bg-white/20 hover:bg-white/30 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
                   >
                     <span>Gelişmiş Yönetim</span>
                     <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  </NavLink>
                 </div>
               </div>
 
@@ -2057,7 +2080,221 @@ export function MyStudents() {
                 </div>
               </div>
 
-              {studentResources.length === 0 ? (
+              {/* Subject Dropdown Filter Bar for Teacher */}
+              {studentResources.length > 0 && (() => {
+                const resourceSubjects = Array.from(new Set(studentResources.map(r => r.subject).filter(Boolean)));
+                const visibleResources = teacherResourceFilter === 'all'
+                  ? studentResources
+                  : studentResources.filter(r => r.subject === teacherResourceFilter);
+
+                const groupedBySubject: Record<string, StudentResource[]> = {};
+                visibleResources.forEach(res => {
+                  const key = res.subject || 'Genel';
+                  if (!groupedBySubject[key]) groupedBySubject[key] = [];
+                  groupedBySubject[key].push(res);
+                });
+
+                return (
+                  <div className="space-y-5">
+                    <div className="p-4 bg-surface-container-lowest rounded-3xl border border-outline-variant/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-xs">
+                      <div className="flex items-center gap-3 flex-1">
+                        <div className="relative flex-1 max-w-xs">
+                          <BookOpen className="w-4 h-4 text-primary absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            value={teacherResourceFilter}
+                            onChange={(e) => setTeacherResourceFilter(e.target.value)}
+                            className="w-full pl-10 pr-9 py-2.5 bg-surface-container-high/60 border border-outline-variant/15 rounded-2xl text-xs font-extrabold text-on-surface outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer"
+                          >
+                            <option value="all">📚 Tüm Dersler ({studentResources.length} Kaynak)</option>
+                            {resourceSubjects.map(subj => (
+                              <option key={subj} value={subj}>
+                                {subj} ({studentResources.filter(r => r.subject === subj).length} Kaynak)
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+
+                        <div className="hidden md:flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setTeacherResourceFilter('all')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                              teacherResourceFilter === 'all'
+                                ? 'bg-primary text-white shadow-xs'
+                                : 'bg-surface-container-high/50 text-on-surface-variant hover:text-on-surface'
+                            }`}
+                          >
+                            Tümü
+                          </button>
+                          {resourceSubjects.map(subj => (
+                            <button
+                              key={subj}
+                              type="button"
+                              onClick={() => setTeacherResourceFilter(subj)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                teacherResourceFilter === subj
+                                  ? 'bg-primary text-white shadow-xs'
+                                  : 'bg-surface-container-high/50 text-on-surface-variant hover:text-on-surface'
+                              }`}
+                            >
+                              {subj} ({studentResources.filter(r => r.subject === subj).length})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResourcesPopupSubject(teacherResourceFilter);
+                          setShowResourcesPopup(true);
+                        }}
+                        className="px-4 py-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-950 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-amber-500/20"
+                      >
+                        <FolderOpen className="w-4 h-4 text-amber-700" />
+                        <span>Açılır Pencerede İncele</span>
+                      </button>
+                    </div>
+
+                    {/* Expandable/Collapsible Subject Accordions */}
+                    <div className="space-y-4">
+                      {Object.entries(groupedBySubject).map(([subj, items]) => {
+                        const isOpen = !collapsedTeacherSubjects[subj];
+                        return (
+                          <div
+                            key={subj}
+                            className="bg-surface-container-lowest rounded-[2rem] border border-outline-variant/15 shadow-xs overflow-hidden"
+                          >
+                            <div
+                              onClick={() =>
+                                setCollapsedTeacherSubjects(prev => ({
+                                  ...prev,
+                                  [subj]: !prev[subj]
+                                }))
+                              }
+                              className="w-full p-4 sm:p-5 bg-surface-container-low/50 hover:bg-surface-container-low transition-colors flex items-center justify-between gap-3 cursor-pointer select-none"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                                  <BookOpen className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <h5 className="font-black text-base text-on-surface truncate">{subj}</h5>
+                                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-primary/10 text-primary">
+                                      {items.length} Kaynak
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setResourcesPopupSubject(subj);
+                                    setShowResourcesPopup(true);
+                                  }}
+                                  className="px-3 py-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-white rounded-xl text-[11px] font-black transition-all flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span className="hidden sm:inline">{subj} Kaynağı Ekle</span>
+                                  <span className="sm:hidden">Ekle</span>
+                                </button>
+                                <div className="p-1.5 rounded-lg bg-surface-container-high text-on-surface-variant">
+                                  {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                                </div>
+                              </div>
+                            </div>
+
+                            {isOpen && (
+                              <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 border-t border-outline-variant/10">
+                                {items.map(res => (
+                                  <div
+                                    key={res.id}
+                                    className="p-5 bg-surface-container-low/40 rounded-3xl border border-outline-variant/10 space-y-3 flex flex-col justify-between"
+                                  >
+                                    <div className="space-y-2">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                          {res.subject}
+                                        </span>
+                                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                          res.status === 'active' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                                          res.status === 'completed' ? 'bg-slate-100 text-slate-700' :
+                                          res.status === 'new' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-700'
+                                        }`}>
+                                          {res.status === 'active' ? 'Aktif Çözülüyor' : res.status === 'completed' ? 'Bitti' : res.status === 'new' ? 'Yeni' : 'Beklemede'}
+                                        </span>
+                                      </div>
+
+                                      <h5 className="font-extrabold text-base text-on-surface">{res.name}</h5>
+                                      {res.publisher && (
+                                        <p className="text-xs text-on-surface-variant font-medium">{res.publisher}</p>
+                                      )}
+
+                                      {res.totalQuestions !== undefined && (
+                                        <div className="text-[11px] font-bold text-primary bg-primary/5 p-2 rounded-xl">
+                                          İlerleme: {res.solvedQuestions || 0} / {res.totalQuestions} Soru
+                                        </div>
+                                      )}
+
+                                      {res.notes && (
+                                        <p className="text-xs text-on-surface-variant italic bg-surface-container-high/40 p-2.5 rounded-xl">
+                                          "{res.notes}"
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    <div className="pt-3 border-t border-outline-variant/10 flex items-center justify-between gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setNewTask(prev => ({
+                                            ...prev,
+                                            subject: res.subject,
+                                            title: `${res.name} - Soru Çözümü`,
+                                            amount: prev.amount || '30 Soru'
+                                          }));
+                                          setActiveTab('program');
+                                          setShowProgramModal(true);
+                                          showToast(`"${res.name}" seçilerek ödev formu açıldı!`);
+                                        }}
+                                        className="px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        <span>Bu Kaynaktan Ödev Ver</span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (window.confirm(`"${res.name}" kaynağını silmek istiyor musunuz?`)) {
+                                            deleteStudentResource(selectedStudent!.id, res.id);
+                                            showToast('Kaynak silindi.');
+                                          }
+                                        }}
+                                        className="p-1.5 text-on-surface-variant hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-all cursor-pointer"
+                                        title="Kaynağı Sil"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {studentResources.length === 0 && (
                 <div className="py-16 px-6 text-center bg-surface-container-lowest rounded-[2.5rem] border border-outline-variant/10 shadow-xs space-y-4 max-w-md mx-auto my-6">
                   <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
                     <BookMarked className="w-7 h-7" />
@@ -2065,83 +2302,19 @@ export function MyStudents() {
                   <h4 className="text-xl font-bold text-on-surface">Öğrencinin Kaynak Kaydı Yok</h4>
                   <p className="text-xs text-on-surface-variant font-medium leading-relaxed">
                     {selectedStudent?.name} henüz soru çözdüğü kaynakları girmedi.
-                    Öğrenci veya siz kaynak eklediğinizde ödev verirken ders bazında doğrudan görüntülenecektir.
+                    Ders seçerek ilk kaynağı siz veya öğrenci eklediğinde ödev verirken ders bazında doğrudan görüntülenecektir.
                   </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {studentResources.map(res => (
-                    <div
-                      key={res.id}
-                      className="p-5 bg-surface-container-lowest rounded-3xl border border-outline-variant/10 shadow-xs space-y-3 flex flex-col justify-between"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                            {res.subject}
-                          </span>
-                          <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                            res.status === 'active' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                            res.status === 'completed' ? 'bg-slate-100 text-slate-700' :
-                            res.status === 'new' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-700'
-                          }`}>
-                            {res.status === 'active' ? 'Aktif Çözülüyor' : res.status === 'completed' ? 'Bitti' : res.status === 'new' ? 'Yeni' : 'Beklemede'}
-                          </span>
-                        </div>
-
-                        <h5 className="font-extrabold text-base text-on-surface">{res.name}</h5>
-                        {res.publisher && (
-                          <p className="text-xs text-on-surface-variant font-medium">{res.publisher}</p>
-                        )}
-
-                        {res.totalQuestions !== undefined && (
-                          <div className="text-[11px] font-bold text-primary bg-primary/5 p-2 rounded-xl">
-                            İlerleme: {res.solvedQuestions || 0} / {res.totalQuestions} Soru
-                          </div>
-                        )}
-
-                        {res.notes && (
-                          <p className="text-xs text-on-surface-variant italic bg-surface-container-high/40 p-2.5 rounded-xl">
-                            "{res.notes}"
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="pt-3 border-t border-outline-variant/10 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewTask(prev => ({
-                              ...prev,
-                              subject: res.subject,
-                              title: `${res.name} - Soru Çözümü`
-                            }));
-                            setActiveTab('program');
-                            setShowProgramModal(true);
-                            showToast(`"${res.name}" seçilerek ödev formu açıldı!`);
-                          }}
-                          className="px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Bu Kaynaktan Ödev Ver</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`"${res.name}" kaynağını silmek istiyor musunuz?`)) {
-                              deleteStudentResource(selectedStudent!.id, res.id);
-                              showToast('Kaynak silindi.');
-                            }
-                          }}
-                          className="p-1.5 text-on-surface-variant hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-all cursor-pointer"
-                          title="Kaynağı Sil"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResourcesPopupSubject('all');
+                      setShowResourcesPopup(true);
+                    }}
+                    className="px-5 py-2.5 bg-primary text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm hover:bg-primary/90 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Ders Seç & Kaynak Ekle</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -3343,18 +3516,22 @@ export function MyStudents() {
 
                     return (
                       <div className="p-3.5 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-primary/5 rounded-2xl border border-amber-500/30 space-y-2.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
                           <label className="text-[11px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
                             <BookMarked className="w-3.5 h-3.5 text-amber-600" />
                             {selectedStudent?.name ? `${selectedStudent.name.split(' ')[0]}'ın` : 'Öğrencinin'} {newTask.subject} Kaynakları ({matchingResources.length})
                           </label>
-                          <NavLink
-                            to={`/resources?studentId=${selectedStudent?.id}`}
-                            target="_blank"
-                            className="text-[10px] font-bold text-amber-800 hover:text-amber-900 hover:underline flex items-center gap-0.5"
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResourcesPopupSubject(newTask.subject || 'all');
+                              setShowResourcesPopup(true);
+                            }}
+                            className="px-2.5 py-1 bg-amber-600/15 hover:bg-amber-600 hover:text-white text-amber-900 rounded-lg text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
                           >
-                            Tümünü Gör <ExternalLink className="w-2.5 h-2.5" />
-                          </NavLink>
+                            <FolderOpen className="w-3 h-3" />
+                            <span>Açılır Pencere (Tüm Dersler)</span>
+                          </button>
                         </div>
 
                         {matchingResources.length > 0 ? (
@@ -3407,15 +3584,18 @@ export function MyStudents() {
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center justify-between p-2.5 bg-white/80 rounded-xl border border-dashed border-amber-400 text-[11px] text-amber-950">
+                          <div className="flex items-center justify-between gap-2 p-2.5 bg-white/80 rounded-xl border border-dashed border-amber-400 text-[11px] text-amber-950">
                             <span>Bu ders için öğrencinin kayıtlı kaynağı bulunamadı.</span>
-                            <NavLink
-                              to={`/resources?studentId=${selectedStudent?.id}&newSubject=${encodeURIComponent(newTask.subject)}`}
-                              target="_blank"
-                              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[10px] shrink-0 transition-colors shadow-xs"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResourcesPopupSubject(newTask.subject || 'all');
+                                setShowResourcesPopup(true);
+                              }}
+                              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[10px] shrink-0 transition-colors shadow-xs cursor-pointer"
                             >
                               + Kaynak Ekle
-                            </NavLink>
+                            </button>
                           </div>
                         )}
                       </div>
@@ -4219,6 +4399,32 @@ export function MyStudents() {
             showToast(`${selectedStudent.name} profil resmi güncellendi! ✨`);
             setShowTeacherAvatarModal(false);
           }}
+        />
+      )}
+
+      {/* Öğrenci Ders Bazlı Soru Kaynakları Açılır Penceresi */}
+      {selectedStudent && (
+        <SubjectResourcesModal
+          isOpen={showResourcesPopup}
+          onClose={() => setShowResourcesPopup(false)}
+          studentId={selectedStudent.id}
+          studentName={selectedStudent.name}
+          studentGrade={selectedStudent.grade}
+          resources={studentResources}
+          initialSubject={resourcesPopupSubject}
+          allowEdit={true}
+          onAssignResource={(res) => {
+            setNewTask(prev => ({
+              ...prev,
+              subject: res.subject,
+              title: `${res.name} - Soru Çözümü`,
+              amount: prev.amount || '30 Soru'
+            }));
+            setActiveTab('program');
+            setShowProgramModal(true);
+            showToast(`"${res.name}" (${res.subject}) seçildi!`);
+          }}
+          onToast={showToast}
         />
       )}
     </div>

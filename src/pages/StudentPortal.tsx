@@ -36,6 +36,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
+import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
 import { getStudentAvatarUrl } from '../lib/avatarUtils';
 
 interface Task {
@@ -146,6 +147,8 @@ export function StudentPortal() {
 
   // 📚 Soru ve Konu Kaynaklarım
   const [studentResources, setStudentResources] = useState<StudentResource[]>([]);
+  const [showResourcesModal, setShowResourcesModal] = useState<boolean>(false);
+  const [resourcesModalSubject, setResourcesModalSubject] = useState<string>('all');
 
   useEffect(() => {
     const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
@@ -3174,20 +3177,36 @@ export function StudentPortal() {
 
             {studentResources.length > 0 ? (
               <div className="space-y-3.5">
-                {/* Subject Distribution Pills */}
+                {/* Clickable Subject Distribution Pills */}
                 <div className="flex flex-wrap gap-1.5">
-                  {Array.from(new Set(studentResources.map(r => r.subject).filter(Boolean))).slice(0, 5).map(sub => {
+                  {Array.from(new Set(studentResources.map(r => r.subject).filter(Boolean))).slice(0, 6).map(sub => {
                     const count = studentResources.filter(r => r.subject === sub).length;
                     return (
-                      <span key={sub} className="text-[10px] font-bold px-2 py-0.5 bg-surface-container-lowest text-amber-950 border border-amber-500/20 rounded-lg">
+                      <button
+                        key={sub}
+                        type="button"
+                        onClick={() => {
+                          setResourcesModalSubject(sub);
+                          setShowResourcesModal(true);
+                        }}
+                        className="text-[10px] font-bold px-2.5 py-1 bg-surface-container-lowest hover:bg-amber-500/15 text-amber-950 border border-amber-500/20 rounded-lg transition-all cursor-pointer"
+                        title={`${sub} kaynaklarını açılır pencerede gör / ekle`}
+                      >
                         {sub}: <strong>{count}</strong>
-                      </span>
+                      </button>
                     );
                   })}
-                  {new Set(studentResources.map(r => r.subject).filter(Boolean)).size > 5 && (
-                    <span className="text-[10px] font-bold text-on-surface-variant px-1.5 py-0.5">
-                      +{new Set(studentResources.map(r => r.subject).filter(Boolean)).size - 5} ders
-                    </span>
+                  {new Set(studentResources.map(r => r.subject).filter(Boolean)).size > 6 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResourcesModalSubject('all');
+                        setShowResourcesModal(true);
+                      }}
+                      className="text-[10px] font-bold text-amber-900 hover:underline px-1.5 py-1 cursor-pointer"
+                    >
+                      +{new Set(studentResources.map(r => r.subject).filter(Boolean)).size - 6} ders
+                    </button>
                   )}
                 </div>
 
@@ -3231,20 +3250,24 @@ export function StudentPortal() {
                 </div>
 
                 <div className="pt-2 flex items-center gap-2">
-                  <NavLink
-                    to="/resources"
-                    className="flex-1 py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs text-center transition-all shadow-sm flex items-center justify-center gap-1.5"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResourcesModalSubject('all');
+                      setShowResourcesModal(true);
+                    }}
+                    className="flex-1 py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs text-center transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <BookMarked className="w-4 h-4" />
-                    <span>Tüm Kaynakları Yönet</span>
-                  </NavLink>
+                    <span>Ders Seç & Kaynak Gir</span>
+                  </button>
                   <NavLink
                     to="/resources"
                     className="py-2.5 px-3 bg-surface-container-lowest hover:bg-surface-container-high text-amber-950 font-bold border border-amber-500/20 rounded-xl text-xs transition-all flex items-center justify-center gap-1"
-                    title="Yeni Kaynak Ekle"
+                    title="Tam Sayfa Kaynak Yönetimi"
                   >
-                    <Plus className="w-4 h-4" />
-                    <span>Ekle</span>
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Sayfaya Git</span>
                   </NavLink>
                 </div>
               </div>
@@ -3253,13 +3276,19 @@ export function StudentPortal() {
                 <p className="text-xs font-medium text-on-surface-variant">
                   Henüz soru bankası veya kaynak eklemedin. Çözdüğün kaynakları ders ders ekle, öğretmeninin doğrudan bu kitaplardan ödev vermesini sağla!
                 </p>
-                <NavLink
-                  to="/resources"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>İlk Kaynağını Ekle</span>
-                </NavLink>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResourcesModalSubject('all');
+                      setShowResourcesModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Ders Seç & Kaynak Ekle</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -4805,6 +4834,22 @@ export function StudentPortal() {
         studentName={studentName}
         studentId={studentId}
         onSelectAvatar={handleUpdateAvatar}
+      />
+
+      {/* Ders Bazlı Soru Kaynakları Açılır Penceresi */}
+      <SubjectResourcesModal
+        isOpen={showResourcesModal}
+        onClose={() => setShowResourcesModal(false)}
+        studentId={studentId || localStorage.getItem('currentUserId') || '1'}
+        studentName={studentName}
+        studentGrade={studentGrade || '12. Sınıf'}
+        resources={studentResources}
+        initialSubject={resourcesModalSubject}
+        allowEdit={true}
+        onToast={(msg) => {
+          setSyncToast(msg);
+          setTimeout(() => setSyncToast(null), 3500);
+        }}
       />
     </div>
   );
