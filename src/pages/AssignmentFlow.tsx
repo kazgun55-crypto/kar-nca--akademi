@@ -242,7 +242,7 @@ export function AssignmentFlow() {
     const sId = activeStudentId || localStorage.getItem('currentUserId');
     if (sId) {
       await saveStudentTasks(sId, updated);
-      showToast('Soru sonucu Firebase Firestore veritabanına kaydedildi! ✨');
+      showToast('Soru sonucu kaydedildi! ✨');
     }
     setShowResultModal(false);
     setModalTaskId(null);
@@ -273,15 +273,15 @@ export function AssignmentFlow() {
         const updatedLocal = [...tasks, ...newTasks];
         setTasks(updatedLocal);
         await saveGlobalAcademicTasks(updatedLocal);
-        showToast(`✅ Ödev başarıyla tüm öğrencilerin (${allStudents.length}) Firebase Firestore hesabına kaydedildi!`);
+        showToast(`✅ Ödev tüm öğrencilere (${allStudents.length}) başarıyla gönderildi!`);
       } else {
-        // Seçilen öğrencinin Firestore dökümanına kaydet
+        // Seçilen öğrencinin dökümanına kaydet
         const targetStudent = allStudents.find(s => s.id === assignedStudentId);
         const studentExisting = targetStudent?.tasks || tasks;
         const updated = [...studentExisting, ...newTasks];
         setTasks(updated);
         await saveStudentTasks(assignedStudentId, updated);
-        showToast(`✅ Ödev ${targetStudent?.name || 'öğrenciye'} Firebase Firestore ile kaydedildi ve öğrenci ekranına anında aktarıldı!`);
+        showToast(`✅ Ödev ${targetStudent?.name || 'öğrenciye'} başarıyla atandı!`);
       }
     } else {
       // Öğrencinin kendi oluşturduğu ödev
@@ -289,7 +289,7 @@ export function AssignmentFlow() {
       setTasks(updated);
       if (activeStudentId) {
         await saveStudentTasks(activeStudentId, updated);
-        showToast('✅ Ödev Firebase Firestore veritabanına kaydedildi!');
+        showToast('✅ Ödev programına eklendi!');
       }
     }
 
@@ -305,7 +305,7 @@ export function AssignmentFlow() {
     if (userRole === 'teacher' || userRole === 'admin') {
       if (assignedStudentId !== 'all') {
         await saveStudentTasks(assignedStudentId, updated);
-        showToast('Ödev silindi ve Firestore güncellendi.');
+        showToast('Ödev silindi.');
       } else {
         await saveGlobalAcademicTasks(updated);
         showToast('Ödev silindi.');
@@ -517,8 +517,8 @@ export function AssignmentFlow() {
 
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-xl">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Firebase Firestore Canlı Senkronizasyon (onSnapshot)
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              Anlık Güncel
             </span>
           </div>
         </div>
@@ -536,14 +536,14 @@ export function AssignmentFlow() {
                 {currentStudentName ? `${currentStudentName} • Ödev Akışı` : 'Ödev Akışım'}
               </p>
               <p className="text-[11px] text-emerald-700 font-medium">
-                Öğretmeninin atadığı ödevler anlık (onSnapshot) olarak Firebase veritabanından akmaktadır.
+                Öğretmeninin atadığı ödevler programına otomatik olarak eklenir.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Bulut Bağlantısı Aktif
+              Güncel Program
             </span>
           </div>
         </div>
@@ -890,7 +890,7 @@ export function AssignmentFlow() {
 
                   <p className="text-[10px] text-center text-on-surface-variant/80 font-bold flex items-center justify-center gap-1 mt-2">
                     <Sparkles className="w-3.5 h-3.5 text-primary" />
-                    Firebase Firestore bulutuna doğrudan yazılır, öğrenci ekranına anında (onSnapshot) aktarılır.
+                    Eklenen görevler öğrencinin programına otomatik yansır.
                   </p>
                 </div>
               </div>
@@ -1352,7 +1352,7 @@ export function AssignmentFlow() {
 
                   <p className="text-[10px] text-center text-on-surface-variant/80 font-bold flex items-center justify-center gap-1 mt-2">
                     <Sparkles className="w-3.5 h-3.5 text-primary" />
-                    Firebase Firestore bulutuna doğrudan yazılır, öğrenci ekranına anında (onSnapshot) aktarılır.
+                    Eklenen görevler öğrencinin programına otomatik yansır.
                   </p>
                 </div>
               </div>

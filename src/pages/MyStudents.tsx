@@ -4,8 +4,6 @@ import { parseVideoUrl } from '../lib/videoUtils';
 import { 
   subscribeStudents, 
   subscribeTeachers,
-  getFirestoreQuotaExceeded,
-  subscribeFirestoreQuotaStatus,
   updateStudentTeacherId, 
   deleteStudentFromFirestore, 
   saveStudentTasks, 
@@ -149,15 +147,7 @@ export function MyStudents() {
   const [resourcesPopupSubject, setResourcesPopupSubject] = useState<string>('all');
   const [teacherResourceFilter, setTeacherResourceFilter] = useState<string>('all');
   const [collapsedTeacherSubjects, setCollapsedTeacherSubjects] = useState<Record<string, boolean>>({});
-  const [isQuotaExceeded, setIsQuotaExceeded] = useState<boolean>(() => getFirestoreQuotaExceeded());
   const [teacherMeetings, setTeacherMeetings] = useState<TeacherMeeting[]>([]);
-
-  useEffect(() => {
-    const unsubQuota = subscribeFirestoreQuotaStatus((exceeded) => {
-      setIsQuotaExceeded(exceeded);
-    });
-    return () => unsubQuota();
-  }, []);
 
   const userRole = localStorage.getItem('userRole') || 'teacher';
   const currentUserId = localStorage.getItem('currentUserId') || '';
@@ -1089,34 +1079,6 @@ export function MyStudents() {
               </div>
             </div>
 
-            {/* Firestore Günlük Kota Bilgi Bandı */}
-            {isQuotaExceeded && (
-              <div className="bg-amber-50 border-2 border-amber-300 p-5 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1">
-                    <h4 className="font-extrabold text-sm text-amber-950">
-                      Verileriniz Silinmedi — Günlük Veritabanı Okuma Kotası Doldu
-                    </h4>
-                    <p className="text-xs text-amber-900 leading-relaxed">
-                      Hiçbir öğrenci veya program kaydı silinmedi. Firestore ücretsiz günlük okuma kotası dolduğu için şu an yalnızca bu cihazda önbellekte bulunan kayıtlar gösteriliyor. Kota her gece yarısı Pasifik saatinde (Türkiye saatiyle yaklaşık 11:00) otomatik olarak sıfırlanır.
-                    </p>
-                  </div>
-                </div>
-                <a
-                  href="https://console.firebase.google.com/project/compact-xanthometer-15fd2/firestore/databases/ai-studio-scholarpulse-5c1fe909-7b02-4139-8493-b905d2392b68/data?openUpgradeDialog=true"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors self-start sm:self-center"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Kotayı Yükselt
-                </a>
-              </div>
-            )}
-
             {/* Haftalık Görüşme Hatırlatıcıları Banner */}
             {dueTeacherMeetings.length > 0 && (
               <div className="bg-gradient-to-r from-amber-500/15 via-primary/10 to-amber-500/10 border-2 border-amber-500/30 p-5 rounded-3xl space-y-3 shadow-xs">
@@ -1509,27 +1471,6 @@ export function MyStudents() {
             exit={{ opacity: 0, x: -20 }}
             className="space-y-8"
           >
-            {/* Firestore Günlük Kota Bilgi Bandı (Detay Görünümü) */}
-            {isQuotaExceeded && (
-              <div className="bg-amber-50 border-2 border-amber-300 p-4 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="text-xs text-amber-900 leading-relaxed">
-                    <span className="font-extrabold">Verileriniz silinmedi:</span> Günlük Firestore ücretsiz okuma kotası dolduğu için bu öğrencinin programı şu an önbellekten gösteriliyor. Kota Pasifik saatiyle gece yarısında (~11:00 TR) otomatik sıfırlanır.
-                  </p>
-                </div>
-                <a
-                  href="https://console.firebase.google.com/project/compact-xanthometer-15fd2/firestore/databases/ai-studio-scholarpulse-5c1fe909-7b02-4139-8493-b905d2392b68/data?openUpgradeDialog=true"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors self-start sm:self-center"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Kotayı Yükselt
-                </a>
-              </div>
-            )}
-
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
