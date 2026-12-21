@@ -258,10 +258,161 @@ export async function saveTeacherToFirestore(teacherData: any) {
   }
 }
 
+// Helper: Safe JSON parsing for localStorage
+function safeParseArray(key: string): any[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+// Helper: Firestore daily quota tracking & listener notification
+let isFirestoreQuotaExceeded = false;
+const quotaListeners = new Set<(exceeded: boolean) => void>();
+
+export function isQuotaExceededError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').toLowerCase();
+  const msg = String(err.message || err).toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('quota exceeded') ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('resource-exhausted')
+  );
+}
+
+function markFirestoreQuotaExceeded(err: any) {
+  if (isQuotaExceededError(err) && !isFirestoreQuotaExceeded) {
+    isFirestoreQuotaExceeded = true;
+    quotaListeners.forEach((cb) => {
+      try { cb(true); } catch {}
+    });
+    try {
+      window.dispatchEvent(new CustomEvent('firestore_quota_exceeded'));
+    } catch {}
+  }
+}
+
+export function getFirestoreQuotaExceeded(): boolean {
+  return isFirestoreQuotaExceeded;
+}
+
+export function subscribeFirestoreQuotaStatus(callback: (exceeded: boolean) => void): () => void {
+  quotaListeners.add(callback);
+  callback(isFirestoreQuotaExceeded);
+  return () => {
+    quotaListeners.delete(callback);
+  };
+}
+
+// Helper: Shared single-listener cache for Students & Teachers (drastically reduces daily Firestore read units)
+let cachedStudentsMemory: any[] | null = null;
+const studentSubscribers = new Set<(students: any[]) => void>();
+let sharedStudentsUnsub: (() => void) | null = null;
+
+let cachedTeachersMemory: any[] | null = null;
+const teacherSubscribers = new Set<(teachers: any[]) => void>();
+let sharedTeachersUnsub: (() => void) | null = null;
+
+function getFilteredCachedStudents(): any[] {
+  const deletedSet = new Set<string>(safeParseArray('deleted_student_ids'));
+  const source = cachedStudentsMemory ?? safeParseArray('students');
+  return source.filter((s: any) => s && s.id && !deletedSet.has(s.id));
+}
+
+function getCachedTeachersList(): any[] {
+  return cachedTeachersMemory ?? safeParseArray('teachers');
+}
+
+function notifyStudentSubscribers(list: any[]) {
+  studentSubscribers.forEach((cb) => {
+    try { cb(list); } catch {}
+  });
+}
+
+function notifyTeacherSubscribers(list: any[]) {
+  teacherSubscribers.forEach((cb) => {
+    try { cb(list); } catch {}
+  });
+}
+
+function ensureSharedStudentsListener() {
+  if (sharedStudentsUnsub) return;
+  try {
+    sharedStudentsUnsub = onSnapshot(collection(db, 'students'), (snap) => {
+      isFirestoreQuotaExceeded = false;
+      const deletedSet = new Set<string>(safeParseArray('deleted_student_ids'));
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((s: any) => !deletedSet.has(s.id));
+      cachedStudentsMemory = list;
+      try {
+        localStorage.setItem('students', JSON.stringify(list));
+        // Keep per-student caches warm without triggering extra Firestore reads
+        list.forEach((s: any) => {
+          if (Array.isArray(s.tasks) && s.tasks.length > 0) {
+            localStorage.setItem(`tasks_${s.id}`, JSON.stringify(s.tasks));
+          }
+          if (Array.isArray(s.archivedPrograms) && s.archivedPrograms.length > 0) {
+            localStorage.setItem(`archived_programs_${s.id}`, JSON.stringify(s.archivedPrograms));
+          }
+          if (Array.isArray(s.trialResultsDetailed) && s.trialResultsDetailed.length > 0) {
+            localStorage.setItem(`trial_results_detailed_${s.id}`, JSON.stringify(s.trialResultsDetailed));
+          }
+          if (Array.isArray(s.trialResults) && s.trialResults.length > 0) {
+            localStorage.setItem(`trial_results_${s.id}`, JSON.stringify(s.trialResults));
+          }
+          if (Array.isArray(s.studyResources) && s.studyResources.length > 0) {
+            localStorage.setItem(`student_resources_${s.id}`, JSON.stringify(s.studyResources));
+          }
+        });
+      } catch {}
+      notifyStudentSubscribers(list);
+    }, (err) => {
+      markFirestoreQuotaExceeded(err);
+      console.warn('Students snapshot error (using local cache fallback):', err?.message || err);
+      const fallback = getFilteredCachedStudents();
+      notifyStudentSubscribers(fallback);
+    });
+  } catch (err) {
+    markFirestoreQuotaExceeded(err);
+    const fallback = getFilteredCachedStudents();
+    notifyStudentSubscribers(fallback);
+  }
+}
+
+function ensureSharedTeachersListener() {
+  if (sharedTeachersUnsub) return;
+  try {
+    sharedTeachersUnsub = onSnapshot(collection(db, 'teachers'), (snap) => {
+      isFirestoreQuotaExceeded = false;
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      cachedTeachersMemory = list;
+      try {
+        localStorage.setItem('teachers', JSON.stringify(list));
+      } catch {}
+      notifyTeacherSubscribers(list);
+    }, (err) => {
+      markFirestoreQuotaExceeded(err);
+      console.warn('Teachers snapshot error (using local cache fallback):', err?.message || err);
+      notifyTeacherSubscribers(getCachedTeachersList());
+    });
+  } catch (err) {
+    markFirestoreQuotaExceeded(err);
+    notifyTeacherSubscribers(getCachedTeachersList());
+  }
+}
+
 // Helper function to sync and get all deleted student IDs across cloud and local storage
 export async function syncDeletedStudents(): Promise<Set<string>> {
-  const localDeleted: string[] = JSON.parse(localStorage.getItem('deleted_student_ids') || '[]');
+  const localDeleted: string[] = safeParseArray('deleted_student_ids');
   const deletedSet = new Set<string>(localDeleted);
+  if (isFirestoreQuotaExceeded) return deletedSet;
   try {
     const snap = await getDocs(collection(db, 'deleted_students'));
     snap.docs.forEach(d => {
@@ -270,6 +421,7 @@ export async function syncDeletedStudents(): Promise<Set<string>> {
     });
     localStorage.setItem('deleted_student_ids', JSON.stringify(Array.from(deletedSet)));
   } catch (err) {
+    markFirestoreQuotaExceeded(err);
     console.warn('Error syncing deleted students:', err);
   }
   return deletedSet;
@@ -492,7 +644,22 @@ async function findAccountInFirestore(
   expectedRole: 'student' | 'teacher',
   cleanInput: string
 ): Promise<{ data: any; docId: string } | null> {
-  // 1. Primary role collection (students / teachers)
+  // 1. Check in-memory / localStorage cache first (fast & saves daily read quota)
+  const memoryList = primaryCollection === 'students' ? cachedStudentsMemory : cachedTeachersMemory;
+  const cachedList = (memoryList && memoryList.length > 0)
+    ? memoryList
+    : safeParseArray(primaryCollection);
+  const cachedMatch = cachedList.find((item: any) => matchesAccountIdentifier(item, cleanInput));
+  if (cachedMatch) {
+    return { data: cachedMatch, docId: cachedMatch.id };
+  }
+
+  // Avoid doomed Firestore reads if daily quota is already exhausted
+  if (isFirestoreQuotaExceeded) {
+    return null;
+  }
+
+  // 2. Primary role collection (students / teachers)
   try {
     const snap = await getDocs(collection(db, primaryCollection));
     const foundDoc = snap.docs.find((d) => matchesAccountIdentifier(d.data(), cleanInput));
@@ -500,10 +667,14 @@ async function findAccountInFirestore(
       return { data: foundDoc.data(), docId: foundDoc.id };
     }
   } catch (err) {
+    markFirestoreQuotaExceeded(err);
     console.warn(`Firestore ${primaryCollection} check error:`, err);
+    if (isFirestoreQuotaExceeded) {
+      return null;
+    }
   }
 
-  // 2. Fallback to 'users' collection for accounts saved there
+  // 3. Fallback to 'users' collection for accounts saved there
   try {
     const usersSnap = await getDocs(collection(db, 'users'));
     const foundUserDoc = usersSnap.docs.find((d) => {
@@ -515,18 +686,8 @@ async function findAccountInFirestore(
       return { data: foundUserDoc.data(), docId: foundUserDoc.id };
     }
   } catch (err) {
+    markFirestoreQuotaExceeded(err);
     console.warn('Firestore users fallback check error:', err);
-  }
-
-  // 3. Fallback to localStorage cache
-  try {
-    const localList = JSON.parse(localStorage.getItem(primaryCollection) || '[]');
-    const localMatch = localList.find((item: any) => matchesAccountIdentifier(item, cleanInput));
-    if (localMatch) {
-      return { data: localMatch, docId: localMatch.id };
-    }
-  } catch {
-    // ignore storage parse issues
   }
 
   return null;
@@ -579,6 +740,7 @@ export async function authenticateUser(
       localStorage.setItem('userRole', 'admin');
       localStorage.setItem('currentUserId', 'admin');
       localStorage.setItem('currentUserName', 'Sistem Yöneticisi');
+      localStorage.setItem('currentUserUsername', 'admin');
       localStorage.setItem('currentUserEmail', 'admin@okul.com');
       return { role: 'admin', name: 'Sistem Yöneticisi', id: 'admin' };
     } else {
@@ -676,66 +838,90 @@ export async function loginWithFirebase(emailOrUsername: string, passwordStr: st
 
 // 4. Logout
 export async function logoutFirebase() {
-  await firebaseSignOut(auth);
+  try {
+    await firebaseSignOut(auth);
+  } catch {}
   localStorage.removeItem('userRole');
   localStorage.removeItem('currentUserId');
   localStorage.removeItem('currentUserName');
+  localStorage.removeItem('currentUserUsername');
   localStorage.removeItem('currentUserEmail');
   localStorage.removeItem('currentUserGrade');
 }
 
-// 5. Realtime Sync & Retrieval Firestore Collections
+// 5. Realtime Sync & Retrieval Firestore Collections (Shared listeners to prevent quota burn)
 export async function getStudentsFromFirestore(): Promise<any[]> {
+  if (cachedStudentsMemory && cachedStudentsMemory.length > 0) {
+    return getFilteredCachedStudents();
+  }
+  if (isFirestoreQuotaExceeded) {
+    return getFilteredCachedStudents();
+  }
   try {
     const deletedSet = await syncDeletedStudents();
     const snap = await getDocs(collection(db, 'students'));
     const list = snap.docs
       .map(d => ({ id: d.id, ...d.data() }))
       .filter(s => !deletedSet.has(s.id));
+    cachedStudentsMemory = list;
     localStorage.setItem('students', JSON.stringify(list));
     return list;
   } catch (err) {
-    console.error('Error fetching students from Firestore:', err);
-    const localDeleted: string[] = JSON.parse(localStorage.getItem('deleted_student_ids') || '[]');
-    const localList = JSON.parse(localStorage.getItem('students') || '[]');
-    return localList.filter((s: any) => !localDeleted.includes(s.id));
+    markFirestoreQuotaExceeded(err);
+    console.warn('Error fetching students from Firestore (using local cache):', err);
+    return getFilteredCachedStudents();
   }
 }
 
 export async function getTeachersFromFirestore(): Promise<any[]> {
+  if (cachedTeachersMemory && cachedTeachersMemory.length > 0) {
+    return cachedTeachersMemory;
+  }
+  if (isFirestoreQuotaExceeded) {
+    return getCachedTeachersList();
+  }
   try {
     const snap = await getDocs(collection(db, 'teachers'));
     const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    cachedTeachersMemory = list;
     localStorage.setItem('teachers', JSON.stringify(list));
     return list;
   } catch (err) {
-    console.error('Error fetching teachers from Firestore:', err);
-    return JSON.parse(localStorage.getItem('teachers') || '[]');
+    markFirestoreQuotaExceeded(err);
+    console.warn('Error fetching teachers from Firestore (using local cache):', err);
+    return getCachedTeachersList();
   }
 }
 
 export function subscribeStudents(callback: (students: any[]) => void) {
-  return onSnapshot(collection(db, 'students'), (snap) => {
-    const deletedIds: string[] = JSON.parse(localStorage.getItem('deleted_student_ids') || '[]');
-    const deletedSet = new Set(deletedIds);
-    const list = snap.docs
-      .map(doc => ({ id: doc.id, ...doc.data() }))
-      .filter(s => !deletedSet.has(s.id));
-    localStorage.setItem('students', JSON.stringify(list));
-    callback(list);
-  }, (err) => {
-    console.error('Students snapshot error:', err);
-  });
+  studentSubscribers.add(callback);
+
+  // Immediately deliver cached data so UI never appears empty while loading or on quota limit
+  const initialCached = getFilteredCachedStudents();
+  if (initialCached.length > 0) {
+    callback(initialCached);
+  }
+
+  ensureSharedStudentsListener();
+
+  return () => {
+    studentSubscribers.delete(callback);
+  };
 }
 
 export function subscribeTeachers(callback: (teachers: any[]) => void) {
-  return onSnapshot(collection(db, 'teachers'), (snap) => {
-    const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-    localStorage.setItem('teachers', JSON.stringify(list));
-    callback(list);
-  }, (err) => {
-    console.error('Teachers snapshot error:', err);
-  });
+  teacherSubscribers.add(callback);
+
+  const initialCached = getCachedTeachersList();
+  if (initialCached.length > 0) {
+    callback(initialCached);
+  }
+
+  ensureSharedTeachersListener();
+
+  return () => {
+    teacherSubscribers.delete(callback);
+  };
 }
 
 export async function updateStudentTeacherId(studentId: string, teacherId: string) {
@@ -908,59 +1094,60 @@ export async function getStudentById(studentId: string): Promise<any | null> {
   const cleanId = studentId.trim();
   const lowerId = cleanId.toLowerCase();
 
+  const normalize = (str: string) =>
+    str.toLowerCase()
+      .replace(/ğ/g, 'g')
+      .replace(/ü/g, 'u')
+      .replace(/ş/g, 's')
+      .replace(/ı/g, 'i')
+      .replace(/ö/g, 'o')
+      .replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]/g, '');
+
+  const normInput = normalize(lowerId);
+
+  const matchStudent = (s: any) => {
+    if (!s) return false;
+    const u = (s.username || '').toLowerCase();
+    const n = (s.name || '').toLowerCase();
+    const did = (s.id || '').toLowerCase();
+    return did === lowerId ||
+           u === lowerId ||
+           n === lowerId ||
+           (normInput && normalize(u) === normInput) ||
+           (normInput && normalize(n) === normInput) ||
+           (normInput.includes('ruzgar') && normalize(n).includes('ruzgar'));
+  };
+
+  // 1. Cache-first lookup (avoids expensive full-collection Firestore scans)
+  const localPool = cachedStudentsMemory ?? safeParseArray('students');
+  const cachedMatch = localPool.find(matchStudent);
+  if (cachedMatch) {
+    return cachedMatch;
+  }
+
+  if (isFirestoreQuotaExceeded) {
+    return null;
+  }
+
   try {
-    // 1. Direct doc lookup
+    // 2. Direct doc lookup
     const sDoc = await getDoc(doc(db, 'students', cleanId));
     if (sDoc.exists()) {
       return { id: sDoc.id, ...sDoc.data() };
     }
 
-    // 2. Query students collection by username or name
+    // 3. Fallback single scan only if not present in cache or direct ID
     const snap = await getDocs(collection(db, 'students'));
-    const normalize = (str: string) => 
-      str.toLowerCase()
-        .replace(/ğ/g, 'g')
-        .replace(/ü/g, 'u')
-        .replace(/ş/g, 's')
-        .replace(/ı/g, 'i')
-        .replace(/ö/g, 'o')
-        .replace(/ç/g, 'c')
-        .replace(/[^a-z0-9]/g, '');
-
-    const normInput = normalize(lowerId);
-
-    const matched = snap.docs.find(d => {
-      const data = d.data();
-      const u = (data.username || '').toLowerCase();
-      const n = (data.name || '').toLowerCase();
-      const did = d.id.toLowerCase();
-      return did === lowerId || 
-             u === lowerId || 
-             n === lowerId ||
-             normalize(u) === normInput ||
-             normalize(n) === normInput ||
-             (normInput.includes('ruzgar') && normalize(n).includes('ruzgar'));
-    });
-
-    if (matched) {
-      return { id: matched.id, ...matched.data() };
-    }
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    cachedStudentsMemory = list;
+    try { localStorage.setItem('students', JSON.stringify(list)); } catch {}
+    return list.find(matchStudent) || null;
   } catch (err) {
+    markFirestoreQuotaExceeded(err);
     console.warn(`Error fetching student ${studentId} from Firestore:`, err);
   }
 
-  const saved = localStorage.getItem('students');
-  if (saved) {
-    try {
-      const list = JSON.parse(saved);
-      return list.find((s: any) => 
-        s.id === cleanId || 
-        (s.username || '').toLowerCase() === lowerId ||
-        (s.name || '').toLowerCase() === lowerId ||
-        (lowerId.includes('ruzgar') && (s.name || '').toLowerCase().includes('rüzgar'))
-      ) || null;
-    } catch {}
-  }
   return null;
 }
 
@@ -1062,27 +1249,74 @@ export function subscribeStudentTasks(studentId: string, callback: (tasks: any[]
   }
   const cleanId = studentId.trim();
 
-  // Return cached tasks immediately for snappy UI
-  try {
-    const cached = localStorage.getItem(`tasks_${cleanId}`);
-    if (cached) {
-      callback(JSON.parse(cached));
-    }
-  } catch {}
+  // Immediately deliver cached tasks (from tasks_<id> OR embedded student.tasks) for snappy UI & quota resilience
+  const getInitialCachedTasks = (): any[] => {
+    const direct = safeParseArray(`tasks_${cleanId}`);
+    if (direct.length > 0) return direct;
+    const pool = cachedStudentsMemory ?? safeParseArray('students');
+    const st = pool.find((s: any) => s && (s.id === cleanId || (s.username || '').toLowerCase() === cleanId.toLowerCase()));
+    if (st && Array.isArray(st.tasks) && st.tasks.length > 0) return st.tasks;
+    return direct;
+  };
+
+  const initialTasks = getInitialCachedTasks();
+  if (initialTasks.length > 0) {
+    callback(initialTasks);
+  }
 
   let unsubs: (() => void)[] = [];
   let isCleanedUp = false;
 
+  // Prevent a stale empty array from one collection overwriting real tasks from the other collection
+  let bestTasks: any[] = initialTasks;
+  let bestUpdatedAtMs = 0;
+
+  const emitTasks = (incoming: any[], updatedAtRaw?: string, targetDocId?: string) => {
+    if (!Array.isArray(incoming)) return;
+    const incomingMs = updatedAtRaw ? Date.parse(updatedAtRaw) || 0 : 0;
+
+    // Protect real tasks against an older or untimestamped empty array
+    if (incoming.length === 0 && bestTasks.length > 0) {
+      if (!incomingMs || incomingMs <= bestUpdatedAtMs) {
+        return;
+      }
+    }
+
+    if (incomingMs > bestUpdatedAtMs || (incoming.length > 0 && bestTasks.length === 0)) {
+      bestUpdatedAtMs = Math.max(bestUpdatedAtMs, incomingMs);
+      bestTasks = incoming;
+    } else if (incoming.length > 0 && incomingMs === bestUpdatedAtMs) {
+      bestTasks = incoming;
+    } else if (incoming.length === 0 && incomingMs > bestUpdatedAtMs) {
+      bestUpdatedAtMs = incomingMs;
+      bestTasks = [];
+    } else {
+      return;
+    }
+
+    try {
+      localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(bestTasks));
+      if (targetDocId) localStorage.setItem(`tasks_${targetDocId}`, JSON.stringify(bestTasks));
+    } catch {}
+    callback(bestTasks);
+  };
+
   const setupListener = async () => {
     let targetDocId = cleanId;
     try {
-      const student = await getStudentById(cleanId);
-      if (student && student.id) {
-        targetDocId = student.id;
+      const pool = cachedStudentsMemory ?? safeParseArray('students');
+      const localMatch = pool.find((s: any) => s && (s.id === cleanId || (s.username || '').toLowerCase() === cleanId.toLowerCase()));
+      if (localMatch && localMatch.id) {
+        targetDocId = localMatch.id;
+      } else if (!isFirestoreQuotaExceeded) {
+        const student = await getStudentById(cleanId);
+        if (student && student.id) {
+          targetDocId = student.id;
+        }
       }
     } catch {}
 
-    if (isCleanedUp) return;
+    if (isCleanedUp || isFirestoreQuotaExceeded) return;
 
     // Listen to primary students collection doc
     try {
@@ -1090,16 +1324,17 @@ export function subscribeStudentTasks(studentId: string, callback: (tasks: any[]
         if (snap.exists()) {
           const data = snap.data();
           if (data && Array.isArray(data.tasks)) {
-            localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(data.tasks));
-            localStorage.setItem(`tasks_${targetDocId}`, JSON.stringify(data.tasks));
-            callback(data.tasks);
+            emitTasks(data.tasks, data.lastTaskUpdate || data.updatedAt, targetDocId);
           }
         }
       }, (err) => {
-        console.warn(`[Firestore] onSnapshot error on students/${targetDocId}:`, err);
+        markFirestoreQuotaExceeded(err);
+        console.warn(`[Firestore] onSnapshot error on students/${targetDocId}:`, err?.message || err);
       });
       unsubs.push(u1);
-    } catch {}
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
 
     // Listen to student_tasks collection doc for dual resilience
     try {
@@ -1107,42 +1342,15 @@ export function subscribeStudentTasks(studentId: string, callback: (tasks: any[]
         if (snap.exists()) {
           const data = snap.data();
           if (data && Array.isArray(data.tasks)) {
-            localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(data.tasks));
-            localStorage.setItem(`tasks_${targetDocId}`, JSON.stringify(data.tasks));
-            callback(data.tasks);
+            emitTasks(data.tasks, data.updatedAt, targetDocId);
           }
         }
-      }, () => {});
+      }, (err) => {
+        markFirestoreQuotaExceeded(err);
+      });
       unsubs.push(uStudentTasks);
-    } catch {}
-
-    // If targetDocId is different from cleanId (e.g. username vs id), also listen to cleanId doc
-    if (targetDocId !== cleanId) {
-      try {
-        const u2 = onSnapshot(doc(db, 'students', cleanId), (snap) => {
-          if (snap.exists()) {
-            const data = snap.data();
-            if (data && Array.isArray(data.tasks)) {
-              localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(data.tasks));
-              callback(data.tasks);
-            }
-          }
-        }, () => {});
-        unsubs.push(u2);
-      } catch {}
-
-      try {
-        const u2Tasks = onSnapshot(doc(db, 'student_tasks', cleanId), (snap) => {
-          if (snap.exists()) {
-            const data = snap.data();
-            if (data && Array.isArray(data.tasks)) {
-              localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(data.tasks));
-              callback(data.tasks);
-            }
-          }
-        }, () => {});
-        unsubs.push(u2Tasks);
-      } catch {}
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
     }
   };
 
@@ -1153,7 +1361,9 @@ export function subscribeStudentTasks(studentId: string, callback: (tasks: any[]
     if (e.detail) {
       const d = e.detail;
       if (d.studentId === cleanId || d.cleanId === cleanId) {
-        callback(d.tasks || []);
+        bestTasks = d.tasks || [];
+        bestUpdatedAtMs = Date.now();
+        callback(bestTasks);
       }
     }
   };
@@ -1267,9 +1477,11 @@ export async function getStudentTrials(studentId: string): Promise<{ detailedTri
 
 // 8. Comprehensive Two-Way Synchronization across all devices
 export async function ensureAllDataSyncedToFirestore() {
+  if (isFirestoreQuotaExceeded) return;
   try {
     // 0. Sync deleted students list first so deletions are globally respected
     const deletedSet = await syncDeletedStudents();
+    if (isFirestoreQuotaExceeded) return;
 
     // 1. Fetch current students from Firestore
     const studentsSnap = await getDocs(collection(db, 'students'));
@@ -1380,47 +1592,19 @@ export function initGlobalCloudSync() {
   if (isGlobalSyncInitialized) return;
   isGlobalSyncInitialized = true;
 
-  // 1. Initial cloud synchronization
-  ensureAllDataSyncedToFirestore();
-
-  // 2. Continuous real-time subscription for Students
-  onSnapshot(collection(db, 'students'), (snap) => {
-    const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-    if (list.length > 0) {
-      localStorage.setItem('students', JSON.stringify(list));
-      list.forEach((s: any) => {
-        if (Array.isArray(s.tasks)) {
-          localStorage.setItem(`tasks_${s.id}`, JSON.stringify(s.tasks));
-        }
-        if (s.archivedPrograms && Array.isArray(s.archivedPrograms)) {
-          localStorage.setItem(`archived_programs_${s.id}`, JSON.stringify(s.archivedPrograms));
-        }
-        if (Array.isArray(s.trialResultsDetailed) && s.trialResultsDetailed.length > 0) {
-          localStorage.setItem(`trial_results_detailed_${s.id}`, JSON.stringify(s.trialResultsDetailed));
-        }
-        if (Array.isArray(s.trialResults) && s.trialResults.length > 0) {
-          localStorage.setItem(`trial_results_${s.id}`, JSON.stringify(s.trialResults));
-        }
-        if (Array.isArray(s.studyResources)) {
-          localStorage.setItem(`student_resources_${s.id}`, JSON.stringify(s.studyResources));
-        }
-      });
-      window.dispatchEvent(new Event('storage'));
+  // 1. Run one-time migration check at most once per browser session (saves daily read quota!)
+  try {
+    if (!sessionStorage.getItem('firestore_session_synced')) {
+      sessionStorage.setItem('firestore_session_synced', '1');
+      ensureAllDataSyncedToFirestore();
     }
-  }, (err) => {
-    console.warn('[Firestore] Global students onSnapshot:', err);
-  });
+  } catch {
+    ensureAllDataSyncedToFirestore();
+  }
 
-  // 3. Continuous real-time subscription for Teachers
-  onSnapshot(collection(db, 'teachers'), (snap) => {
-    const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-    if (list.length > 0) {
-      localStorage.setItem('teachers', JSON.stringify(list));
-      window.dispatchEvent(new Event('storage'));
-    }
-  }, (err) => {
-    console.warn('[Firestore] Global teachers onSnapshot:', err);
-  });
+  // 2. Reuse single shared real-time listeners for Students & Teachers
+  ensureSharedStudentsListener();
+  ensureSharedTeachersListener();
 }
 
 // --------------------------------------------------------------------------

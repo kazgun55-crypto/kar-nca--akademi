@@ -3,6 +3,9 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { parseVideoUrl } from '../lib/videoUtils';
 import { 
   subscribeStudents, 
+  subscribeTeachers,
+  getFirestoreQuotaExceeded,
+  subscribeFirestoreQuotaStatus,
   updateStudentTeacherId, 
   deleteStudentFromFirestore, 
   saveStudentTasks, 
@@ -146,7 +149,15 @@ export function MyStudents() {
   const [resourcesPopupSubject, setResourcesPopupSubject] = useState<string>('all');
   const [teacherResourceFilter, setTeacherResourceFilter] = useState<string>('all');
   const [collapsedTeacherSubjects, setCollapsedTeacherSubjects] = useState<Record<string, boolean>>({});
+  const [isQuotaExceeded, setIsQuotaExceeded] = useState<boolean>(() => getFirestoreQuotaExceeded());
   const [teacherMeetings, setTeacherMeetings] = useState<TeacherMeeting[]>([]);
+
+  useEffect(() => {
+    const unsubQuota = subscribeFirestoreQuotaStatus((exceeded) => {
+      setIsQuotaExceeded(exceeded);
+    });
+    return () => unsubQuota();
+  }, []);
 
   const userRole = localStorage.getItem('userRole') || 'teacher';
   const currentUserId = localStorage.getItem('currentUserId') || '';
@@ -301,37 +312,97 @@ export function MyStudents() {
   };
 
   useEffect(() => {
-    const unsub = subscribeStudents((allList) => {
-      setAllDirectoryStudents(allList);
-      
+    const normalizeAlias = (value: string = ''): string =>
+      String(value)
+        .trim()
+        .replace(/\u0307/g, '')
+        .toLocaleLowerCase('tr-TR')
+        .normalize('NFC')
+        .replace(/ı/g, 'i')
+        .replace(/ğ/g, 'g')
+        .replace(/ü/g, 'u')
+        .replace(/ş/g, 's')
+        .replace(/ö/g, 'o')
+        .replace(/ç/g, 'c');
+
+    let latestStudents: any[] = [];
+    let latestTeachers: any[] = [];
+
+    const applyTeacherFilter = () => {
+      setAllDirectoryStudents(latestStudents);
+
       const teacherRole = localStorage.getItem('userRole') || 'teacher';
       const teacherId = localStorage.getItem('currentUserId') || '';
-      const teacherUsername = (localStorage.getItem('currentUserUsername') || '').toLowerCase();
-      const teacherName = (localStorage.getItem('currentUserName') || '').toLowerCase();
+      const teacherUsername = localStorage.getItem('currentUserUsername') || '';
+      const teacherEmail = localStorage.getItem('currentUserEmail') || '';
+      const teacherName = localStorage.getItem('currentUserName') || '';
 
-      if (teacherRole === 'teacher') {
-        const myStudents = allList.filter((s: any) => {
-          if (!s.teacherId) return false;
-          const sTid = String(s.teacherId).trim();
-          if (sTid === teacherId) return true;
-          if (teacherUsername && sTid.toLowerCase() === teacherUsername) return true;
-          if (teacherId === 'teacher_gokce' || teacherUsername === 'gokce' || teacherName.includes('gökçe') || teacherName.includes('gokce')) {
-            return sTid === 'teacher_gokce' || sTid === '2';
-          }
-          if (teacherId === '1' || teacherUsername === 'ahmet_y' || teacherName.includes('ahmet')) {
-            return sTid === '1' || sTid === 'ahmet_y';
-          }
-          if (teacherId === 'teacher_ayse' || teacherUsername === 'ayse_d' || teacherName.includes('ayşe') || teacherName.includes('ayse')) {
-            return sTid === 'teacher_ayse' || sTid === 'ayse_d';
-          }
-          return false;
-        });
-        setStudents(myStudents);
-        setStudentScope('my');
-      } else {
-        // Administrator view
-        setStudents(allList);
+      if (teacherRole !== 'teacher') {
+        setStudents(latestStudents);
+        return;
       }
+
+      const aliasSet = new Set<string>();
+      const addAlias = (val: any) => {
+        const clean = normalizeAlias(val || '');
+        if (clean) aliasSet.add(clean);
+      };
+
+      addAlias(teacherId);
+      addAlias(teacherUsername);
+      addAlias(teacherEmail);
+      if (teacherEmail.includes('@')) addAlias(teacherEmail.split('@')[0]);
+      addAlias(teacherName);
+
+      // Include aliases from the matching teacher profile document
+      const matchedTeacher = latestTeachers.find((t: any) => {
+        const candidates = [t.id, t.username, t.email, t.name, (t.email || '').split('@')[0]];
+        return candidates.some((c) => c && aliasSet.has(normalizeAlias(c)));
+      });
+      if (matchedTeacher) {
+        addAlias(matchedTeacher.id);
+        addAlias(matchedTeacher.username);
+        addAlias(matchedTeacher.email);
+        if (matchedTeacher.email && String(matchedTeacher.email).includes('@')) {
+          addAlias(String(matchedTeacher.email).split('@')[0]);
+        }
+        addAlias(matchedTeacher.name);
+      }
+
+      // Preserve legacy teacherId mappings
+      const foldedName = normalizeAlias(teacherName);
+      if (aliasSet.has('teacher_gokce') || aliasSet.has('gokce') || aliasSet.has('2') || foldedName.includes('gokce')) {
+        addAlias('teacher_gokce');
+        addAlias('gokce');
+        addAlias('2');
+      }
+      if (aliasSet.has('1') || aliasSet.has('ahmet_y') || foldedName.includes('ahmet')) {
+        addAlias('1');
+        addAlias('ahmet_y');
+      }
+      if (aliasSet.has('teacher_ayse') || aliasSet.has('ayse_d') || foldedName.includes('ayse')) {
+        addAlias('teacher_ayse');
+        addAlias('ayse_d');
+      }
+
+      const myStudents = latestStudents.filter((s: any) => {
+        if (!s.teacherId) return false;
+        const sTid = normalizeAlias(String(s.teacherId));
+        return sTid.length > 0 && aliasSet.has(sTid);
+      });
+
+      setStudents(myStudents);
+      setStudentScope('my');
+    };
+
+    const unsubStudents = subscribeStudents((allList) => {
+      latestStudents = allList;
+      applyTeacherFilter();
+    });
+
+    const unsubTeachers = subscribeTeachers((teacherList) => {
+      latestTeachers = teacherList;
+      applyTeacherFilter();
     });
 
     const targetTid = currentUserId || 'teacher_gokce';
@@ -340,7 +411,8 @@ export function MyStudents() {
     });
 
     return () => {
-      unsub();
+      unsubStudents();
+      unsubTeachers();
       unsubMeetings();
     };
   }, [currentUserId]);
@@ -911,15 +983,6 @@ export function MyStudents() {
     });
   };
 
-  // Subscribe to real-time updates for selected student's tasks
-  useEffect(() => {
-    if (!selectedStudent?.id) return;
-    const unsubscribe = subscribeStudentTasks(selectedStudent.id, (freshTasks) => {
-      setStudentTasks(freshTasks);
-    });
-    return () => unsubscribe();
-  }, [selectedStudent?.id]);
-
   const addTask = async () => {
     if (!newTask.title || !selectedStudent) return;
     
@@ -1025,6 +1088,34 @@ export function MyStudents() {
                 </button>
               </div>
             </div>
+
+            {/* Firestore Günlük Kota Bilgi Bandı */}
+            {isQuotaExceeded && (
+              <div className="bg-amber-50 border-2 border-amber-300 p-5 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="font-extrabold text-sm text-amber-950">
+                      Verileriniz Silinmedi — Günlük Veritabanı Okuma Kotası Doldu
+                    </h4>
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      Hiçbir öğrenci veya program kaydı silinmedi. Firestore ücretsiz günlük okuma kotası dolduğu için şu an yalnızca bu cihazda önbellekte bulunan kayıtlar gösteriliyor. Kota her gece yarısı Pasifik saatinde (Türkiye saatiyle yaklaşık 11:00) otomatik olarak sıfırlanır.
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href="https://console.firebase.google.com/project/compact-xanthometer-15fd2/firestore/databases/ai-studio-scholarpulse-5c1fe909-7b02-4139-8493-b905d2392b68/data?openUpgradeDialog=true"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors self-start sm:self-center"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Kotayı Yükselt
+                </a>
+              </div>
+            )}
 
             {/* Haftalık Görüşme Hatırlatıcıları Banner */}
             {dueTeacherMeetings.length > 0 && (
@@ -1261,10 +1352,10 @@ export function MyStudents() {
                     : 'Henüz öğrenci kaydı bulunmuyor. Yeni bir öğrenci kaydı oluşturabilirsiniz.'}
                 </p>
                 <div className="flex flex-wrap justify-center gap-3 pt-4">
-                  {userRole === 'admin' && (
+                  {(userRole === 'admin' || userRole === 'teacher') && (
                     <button 
                       onClick={() => setShowClaimModal(true)}
-                      className="bg-primary text-white px-8 py-3.5 rounded-full font-bold shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all flex items-center gap-2"
+                      className="bg-surface-container-high hover:bg-surface-container-highest text-primary px-8 py-3.5 rounded-full font-bold border border-outline-variant/20 transition-all flex items-center gap-2"
                     >
                       <Users className="w-5 h-5" />
                       Sistemdeki Öğrencilerden Kendine Ata
@@ -1418,6 +1509,27 @@ export function MyStudents() {
             exit={{ opacity: 0, x: -20 }}
             className="space-y-8"
           >
+            {/* Firestore Günlük Kota Bilgi Bandı (Detay Görünümü) */}
+            {isQuotaExceeded && (
+              <div className="bg-amber-50 border-2 border-amber-300 p-4 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    <span className="font-extrabold">Verileriniz silinmedi:</span> Günlük Firestore ücretsiz okuma kotası dolduğu için bu öğrencinin programı şu an önbellekten gösteriliyor. Kota Pasifik saatiyle gece yarısında (~11:00 TR) otomatik sıfırlanır.
+                  </p>
+                </div>
+                <a
+                  href="https://console.firebase.google.com/project/compact-xanthometer-15fd2/firestore/databases/ai-studio-scholarpulse-5c1fe909-7b02-4139-8493-b905d2392b68/data?openUpgradeDialog=true"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors self-start sm:self-center"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Kotayı Yükselt
+                </a>
+              </div>
+            )}
+
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
