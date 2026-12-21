@@ -25,7 +25,7 @@ import {
   getSubjectsForGrade,
   getGradeCategory
 } from '../lib/curriculum';
-import { calculateNetScore } from '../lib/utils';
+import { calculateNetScore, sortTrialsChronologically } from '../lib/utils';
 import { saveStudentTrials } from '../lib/firestoreService';
 
 interface TrialData {
@@ -326,19 +326,24 @@ export function EnterTrial() {
       ? '10. Sınıf (Maarif Modeli)'
       : '11 & 12. Sınıf (YKS)';
 
-    const newTrial: TrialData = {
-      id: Math.random().toString(36).substr(2, 9),
-      date: new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' }),
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const newTrial: TrialData & { createdAt: string; timestamp: number } = {
+      id: 'trial_' + nowMs,
+      date: new Date(nowMs).toLocaleDateString('tr-TR'),
+      createdAt: nowIso,
+      timestamp: nowMs,
       results: trialResults,
       totalNet: calculateTotalNet()
     };
 
-    // Save to trial results history (student specific)
+    // Save to trial results history (student specific, newest-first)
     const detailedKey = `trial_results_detailed_${studentId}`;
     const savedTrials = JSON.parse(localStorage.getItem(detailedKey) || '[]');
-    const updatedDetailed = [...savedTrials, { ...newTrial, gradeLabel }];
+    const updatedDetailed = [...sortTrialsChronologically([...savedTrials, { ...newTrial, gradeLabel }], { sourceOrder: 'newest-first' })].reverse();
 
-    // Update legacy trial_results for the existing analytics chart (student specific)
+    // Update legacy trial_results for the existing analytics chart (chronological oldest -> newest)
     const legacyKey = `trial_results_${studentId}`;
     const legacyTrials = JSON.parse(localStorage.getItem(legacyKey) || '[]');
     let totalQuestionsCount = 0;
@@ -349,9 +354,11 @@ export function EnterTrial() {
       id: newTrial.id,
       date: newTrial.date,
       score: newTrial.totalNet,
-      totalQuestions: Math.max(1, totalQuestionsCount)
+      totalQuestions: Math.max(1, totalQuestionsCount),
+      createdAt: nowIso,
+      timestamp: nowMs
     };
-    const updatedLegacy = [...legacyTrials, legacyTrial];
+    const updatedLegacy = sortTrialsChronologically([...legacyTrials, legacyTrial], { sourceOrder: 'oldest-first' });
 
     // Save to Firestore and cache
     await saveStudentTrials(studentId, updatedDetailed, updatedLegacy);

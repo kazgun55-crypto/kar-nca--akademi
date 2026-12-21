@@ -12,13 +12,16 @@ import { motion, AnimatePresence } from 'motion/react';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { getStudentTrials, saveStudentTrials } from '../lib/firestoreService';
-import { extractErrorMessage } from '../lib/utils';
+import { extractErrorMessage, sortTrialsChronologically, getTrialNetScore } from '../lib/utils';
 
 interface TrialResult {
   id: string;
   date: string;
   score: number;
   totalQuestions: number;
+  title?: string;
+  createdAt?: string;
+  timestamp?: number;
 }
 
 interface TopicError {
@@ -62,21 +65,32 @@ export function Analytics() {
       const savedErrors = localStorage.getItem(`topic_errors_${studentId}`);
       const savedAiAnalysis = localStorage.getItem(`ai_analysis_${studentId}`);
       
-      if (savedTrials) setTrialResults(JSON.parse(savedTrials));
+      if (savedTrials) {
+        try {
+          setTrialResults(sortTrialsChronologically(JSON.parse(savedTrials), { sourceOrder: 'oldest-first' }));
+        } catch {}
+      }
       if (savedErrors) setTopicErrors(JSON.parse(savedErrors));
       if (savedAiAnalysis) setAiAnalysis(JSON.parse(savedAiAnalysis));
 
       getStudentTrials(studentId).then(cloud => {
-        if (cloud.simpleTrials && cloud.simpleTrials.length > 0) {
-          setTrialResults(cloud.simpleTrials);
-        } else if (cloud.detailedTrials && cloud.detailedTrials.length > 0) {
-          const mapped = cloud.detailedTrials.map(dt => ({
+        if (cloud.detailedTrials && cloud.detailedTrials.length > 0) {
+          const sortedDetailed = sortTrialsChronologically(cloud.detailedTrials, { sourceOrder: 'newest-first' });
+          const mapped = sortedDetailed.map((dt: any) => ({
             id: dt.id,
             date: dt.date,
-            score: dt.totalNet,
-            totalQuestions: 100
+            score: getTrialNetScore(dt),
+            totalQuestions: dt.totalQuestions || 100,
+            title: dt.title || dt.name || 'Deneme Sonucu',
+            createdAt: dt.createdAt,
+            timestamp: dt.timestamp
           }));
           setTrialResults(mapped);
+          localStorage.setItem(`trial_results_${studentId}`, JSON.stringify(mapped));
+        } else if (cloud.simpleTrials && cloud.simpleTrials.length > 0) {
+          const sortedSimple = sortTrialsChronologically(cloud.simpleTrials, { sourceOrder: 'oldest-first' });
+          setTrialResults(sortedSimple);
+          localStorage.setItem(`trial_results_${studentId}`, JSON.stringify(sortedSimple));
         }
       }).catch(() => {});
     }
@@ -125,13 +139,16 @@ export function Analytics() {
   const addTrial = () => {
     const studentId = localStorage.getItem('currentUserId');
     if (!newScore || !studentId) return;
+    const nowMs = Date.now();
     const result: TrialResult = {
-      id: Math.random().toString(36).substr(2, 9),
-      date: new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' }),
+      id: 'trial_' + nowMs,
+      date: new Date(nowMs).toLocaleDateString('tr-TR'),
       score: Number(newScore),
-      totalQuestions: 100
+      totalQuestions: 100,
+      createdAt: new Date(nowMs).toISOString(),
+      timestamp: nowMs
     };
-    const updated = [...trialResults, result];
+    const updated = sortTrialsChronologically([...trialResults, result], { sourceOrder: 'oldest-first' });
     setTrialResults(updated);
     localStorage.setItem(`trial_results_${studentId}`, JSON.stringify(updated));
     setNewScore('');

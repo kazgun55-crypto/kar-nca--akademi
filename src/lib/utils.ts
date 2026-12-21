@@ -366,4 +366,112 @@ export function extractErrorMessage(
   return fallbackMessage;
 }
 
+/**
+ * Parses a trial exam's timestamp (ms since epoch) from timestamp, createdAt,
+ * trial_<ms> ID, or Turkish/ISO date strings (DD.MM.YYYY, YYYY-MM-DD, DD.MM).
+ */
+export function parseTrialTimestamp(tr: any): number {
+  if (!tr) return 0;
+
+  if (typeof tr.timestamp === 'number' && !isNaN(tr.timestamp) && tr.timestamp > 0) {
+    return tr.timestamp;
+  }
+  if (typeof tr.timestamp === 'string' && tr.timestamp.trim()) {
+    const num = Number(tr.timestamp);
+    if (!isNaN(num) && num > 1000000000) return num;
+    const t = new Date(tr.timestamp).getTime();
+    if (!isNaN(t) && t > 0) return t;
+  }
+
+  if (tr.createdAt) {
+    const t = new Date(tr.createdAt).getTime();
+    if (!isNaN(t) && t > 0) return t;
+  }
+
+  if (tr.id && typeof tr.id === 'string' && tr.id.startsWith('trial_')) {
+    const num = Number(tr.id.replace('trial_', ''));
+    if (!isNaN(num) && num > 1000000000) return num;
+  }
+
+  if (tr.date && typeof tr.date === 'string') {
+    const dStr = tr.date.trim();
+    const ddmmyyyy = dStr.match(/^(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})$/);
+    if (ddmmyyyy) {
+      const d = new Date(Number(ddmmyyyy[3]), Number(ddmmyyyy[2]) - 1, Number(ddmmyyyy[1])).getTime();
+      if (!isNaN(d)) return d;
+    }
+    const yyyymmdd = dStr.match(/^(\d{4})[./\-](\d{1,2})[./\-](\d{1,2})$/);
+    if (yyyymmdd) {
+      const d = new Date(Number(yyyymmdd[1]), Number(yyyymmdd[2]) - 1, Number(yyyymmdd[3])).getTime();
+      if (!isNaN(d)) return d;
+    }
+    const ddmm = dStr.match(/^(\d{1,2})[./\-](\d{1,2})$/);
+    if (ddmm) {
+      const now = new Date();
+      const year = now.getFullYear();
+      let candidate = new Date(year, Number(ddmm[2]) - 1, Number(ddmm[1]));
+      // If date is more than 30 days in the future, it likely belongs to the previous year
+      if (candidate.getTime() - now.getTime() > 30 * 24 * 60 * 60 * 1000) {
+        candidate = new Date(year - 1, Number(ddmm[2]) - 1, Number(ddmm[1]));
+      }
+      if (!isNaN(candidate.getTime())) return candidate.getTime();
+    }
+    const standard = new Date(dStr).getTime();
+    if (!isNaN(standard) && standard > 0) return standard;
+  }
+
+  return 0;
+}
+
+/**
+ * Safely extracts the numeric net score from any trial object format.
+ */
+export function getTrialNetScore(tr: any): number {
+  if (!tr) return 0;
+  if (tr.totalNet !== undefined && tr.totalNet !== null && !isNaN(Number(tr.totalNet))) {
+    return Number(Number(tr.totalNet).toFixed(2));
+  }
+  if (tr.score !== undefined && tr.score !== null && !isNaN(Number(tr.score))) {
+    return Number(Number(tr.score).toFixed(2));
+  }
+  if (tr.net !== undefined && tr.net !== null && !isNaN(Number(tr.net))) {
+    return Number(Number(tr.net).toFixed(2));
+  }
+  return 0;
+}
+
+/**
+ * Sorts an array of trial exam results strictly in chronological order:
+ * oldest first (index 0), latest LAST (index length - 1).
+ *
+ * When two entries share the exact same timestamp/date (or have no parseable date),
+ * `sourceOrder` decides how to break ties:
+ * - 'newest-first': arrays where index 0 was prepended most recently (reverses ties)
+ * - 'oldest-first': arrays where new entries were appended at the end (preserves ties)
+ */
+export function sortTrialsChronologically<T>(
+  trials: T[],
+  options?: { sourceOrder?: 'newest-first' | 'oldest-first' }
+): T[] {
+  if (!Array.isArray(trials) || trials.length === 0) return [];
+  const sourceOrder = options?.sourceOrder ?? 'newest-first';
+
+  const indexed = trials.map((item, idx) => ({
+    item,
+    idx,
+    ts: parseTrialTimestamp(item)
+  }));
+
+  indexed.sort((a, b) => {
+    if (a.ts !== b.ts) {
+      if (a.ts > 0 && b.ts > 0) return a.ts - b.ts;
+      if (a.ts === 0 && b.ts > 0) return -1;
+      if (b.ts === 0 && a.ts > 0) return 1;
+    }
+    return sourceOrder === 'newest-first' ? b.idx - a.idx : a.idx - b.idx;
+  });
+
+  return indexed.map((entry) => entry.item);
+}
+
 

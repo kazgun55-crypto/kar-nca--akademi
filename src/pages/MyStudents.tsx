@@ -27,7 +27,7 @@ import {
   StudentStudySession,
   updateStudentAvatar
 } from '../lib/firestoreService';
-import { calculateWeeklyQuestionStats, getTaskQuestionCount, getTaskSolvedCount, WeeklyQuestionStats, calculateNetScore } from '../lib/utils';
+import { calculateWeeklyQuestionStats, getTaskQuestionCount, getTaskSolvedCount, WeeklyQuestionStats, calculateNetScore, sortTrialsChronologically, getTrialNetScore } from '../lib/utils';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { StudentTrialAnalysis, AllStudentsTrialOverview } from '../components/StudentTrialAnalysis';
@@ -428,21 +428,52 @@ export function MyStudents() {
     const savedErrors = localStorage.getItem(`topic_errors_${student.id}`);
     const savedTasks = localStorage.getItem(`tasks_${student.id}`);
 
-    let parsedTrials: any[] = [];
-    if (savedTrials) {
-      try { parsedTrials = JSON.parse(savedTrials); } catch {}
-    } else if (savedDetailedTrials) {
-      try {
-        const detailed = JSON.parse(savedDetailedTrials);
-        parsedTrials = detailed.map((t: any) => ({
+    const buildChronologicalTrials = (detailedList: any[], simpleList: any[]) => {
+      const hasDetailed = Array.isArray(detailedList) && detailedList.length > 0;
+      const sorted = hasDetailed
+        ? sortTrialsChronologically(detailedList, { sourceOrder: 'newest-first' })
+        : sortTrialsChronologically(simpleList || [], { sourceOrder: 'oldest-first' });
+
+      if (sorted.length === 0) return [];
+
+      const avgScore = Number(
+        (sorted.reduce((sum: number, item: any) => sum + getTrialNetScore(item), 0) / sorted.length).toFixed(2)
+      );
+      const dateCounts: Record<string, number> = {};
+      sorted.forEach((t: any) => {
+        const key = t.date || '';
+        if (key) dateCounts[key] = (dateCounts[key] || 0) + 1;
+      });
+      const dateSeq: Record<string, number> = {};
+
+      return sorted.map((t: any, idx: number) => {
+        const rawDate = t.date ? String(t.date) : `Deneme ${idx + 1}`;
+        let displayDate = rawDate;
+        if (t.date && dateCounts[t.date] > 1) {
+          dateSeq[t.date] = (dateSeq[t.date] || 0) + 1;
+          displayDate = `${t.date} (#${dateSeq[t.date]})`;
+        }
+        return {
+          ...t,
           id: t.id,
-          date: t.date,
-          score: t.totalNet,
-          avg: 70
-        }));
-      } catch {}
+          date: displayDate,
+          rawDate,
+          title: t.title || t.name || 'Genel Deneme',
+          score: getTrialNetScore(t),
+          avg: avgScore
+        };
+      });
+    };
+
+    let cachedDetailedList: any[] = [];
+    let cachedSimpleList: any[] = [];
+    if (savedDetailedTrials) {
+      try { cachedDetailedList = JSON.parse(savedDetailedTrials); } catch {}
     }
-    setStudentTrials(parsedTrials);
+    if (savedTrials) {
+      try { cachedSimpleList = JSON.parse(savedTrials); } catch {}
+    }
+    setStudentTrials(buildChronologicalTrials(cachedDetailedList, cachedSimpleList));
 
     let parsedErrors: any[] = [];
     if (savedErrors) {
@@ -471,23 +502,19 @@ export function MyStudents() {
 
     getStudentTrials(student.id).then(trialData => {
       if (trialData) {
-        let hasNew = false;
-        if (Array.isArray(trialData.detailedTrials) && trialData.detailedTrials.length > 0) {
-          localStorage.setItem(`trial_results_detailed_${student.id}`, JSON.stringify(trialData.detailedTrials));
-          const mapped = trialData.detailedTrials.map((t: any) => ({
-            id: t.id,
-            date: t.date,
-            score: t.totalNet !== undefined ? t.totalNet : (t.score !== undefined ? t.score : 0),
-            avg: 70
-          }));
-          setStudentTrials(mapped);
-          hasNew = true;
+        const dList = Array.isArray(trialData.detailedTrials) ? trialData.detailedTrials : [];
+        const sList = Array.isArray(trialData.simpleTrials) ? trialData.simpleTrials : [];
+        if (dList.length > 0) {
+          localStorage.setItem(`trial_results_detailed_${student.id}`, JSON.stringify(dList));
         }
-        if (Array.isArray(trialData.simpleTrials) && trialData.simpleTrials.length > 0) {
-          localStorage.setItem(`trial_results_${student.id}`, JSON.stringify(trialData.simpleTrials));
-          if (!hasNew) {
-            setStudentTrials(trialData.simpleTrials);
-          }
+        if (sList.length > 0) {
+          localStorage.setItem(`trial_results_${student.id}`, JSON.stringify(sList));
+        }
+        if (dList.length > 0 || sList.length > 0) {
+          const chronological = buildChronologicalTrials(dList, sList);
+          setStudentTrials(chronological);
+          const latestScore = chronological[chronological.length - 1]?.score ?? 0;
+          setSelectedStudent(prev => prev && prev.id === student.id ? { ...prev, lastTrialScore: latestScore } : prev);
         }
       }
     });
@@ -3372,9 +3399,9 @@ export function MyStudents() {
                       </thead>
                       <tbody className="divide-y divide-outline-variant/5">
                         {studentTrials.length > 0 ? (
-                          studentTrials.map((trial, i) => (
-                            <tr key={i} className="group hover:bg-surface-container-low/50 transition-colors">
-                              <td className="py-4 text-sm font-medium text-on-surface-variant">{trial.date}</td>
+                          [...studentTrials].reverse().map((trial, i) => (
+                            <tr key={trial.id || i} className="group hover:bg-surface-container-low/50 transition-colors">
+                              <td className="py-4 text-sm font-medium text-on-surface-variant">{trial.rawDate || trial.date}</td>
                               <td className="py-4 text-sm font-bold text-on-surface">{trial.title || trial.name || 'Genel Deneme'}</td>
                               <td className="py-4 text-sm font-black text-primary">{(trial.score ?? trial.totalNet ?? 0).toFixed(2)}</td>
                               <td className="py-4 text-xs font-bold text-on-surface-variant">

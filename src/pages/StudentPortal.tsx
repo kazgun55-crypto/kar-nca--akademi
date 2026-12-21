@@ -30,7 +30,7 @@ import {
   subscribeStudentResources,
   updateStudentAvatar
 } from '../lib/firestoreService';
-import { calculateWeeklyQuestionStats, getTaskQuestionCount, getTaskSolvedCount, WeeklyQuestionStats, calculateNetScore } from '../lib/utils';
+import { calculateWeeklyQuestionStats, getTaskQuestionCount, getTaskSolvedCount, WeeklyQuestionStats, calculateNetScore, sortTrialsChronologically } from '../lib/utils';
 import { db } from '../lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
@@ -60,6 +60,9 @@ interface Task {
 interface TrialData {
   id: string;
   date: string;
+  title?: string;
+  createdAt?: string;
+  timestamp?: number;
   results: {
     [subject: string]: {
       correct: number;
@@ -621,12 +624,14 @@ export function StudentPortal() {
     try {
       const cloudTrials = await getStudentTrials(canonicalDocId);
       if (cloudTrials.detailedTrials && cloudTrials.detailedTrials.length > 0) {
-        setTrialHistory(cloudTrials.detailedTrials);
+        const normalizedDesc = [...sortTrialsChronologically(cloudTrials.detailedTrials, { sourceOrder: 'newest-first' })].reverse();
+        setTrialHistory(normalizedDesc);
       } else {
         const savedTrials = localStorage.getItem(`trial_results_detailed_${canonicalDocId}`);
         if (savedTrials) {
           try {
-            setTrialHistory(JSON.parse(savedTrials));
+            const parsed = JSON.parse(savedTrials);
+            setTrialHistory([...sortTrialsChronologically(parsed, { sourceOrder: 'newest-first' })].reverse());
           } catch {}
         }
       }
@@ -634,7 +639,8 @@ export function StudentPortal() {
       const savedTrials = localStorage.getItem(`trial_results_detailed_${canonicalDocId}`);
       if (savedTrials) {
         try {
-          setTrialHistory(JSON.parse(savedTrials));
+          const parsed = JSON.parse(savedTrials);
+          setTrialHistory([...sortTrialsChronologically(parsed, { sourceOrder: 'newest-first' })].reverse());
         } catch {}
       }
     }
@@ -924,8 +930,10 @@ export function StudentPortal() {
     }
 
     const net = calculateNetScore(correct, incorrect, studentGrade);
-    const dateStr = new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' });
-    const trialId = Math.random().toString(36).substr(2, 9);
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const dateStr = new Date(nowMs).toLocaleDateString('tr-TR');
+    const trialId = 'trial_' + nowMs;
     const subjectName = examSubject.trim() || 'Genel Deneme';
     const trialName = examTitle.trim() || `${subjectName} Denemesi`;
 
@@ -936,6 +944,9 @@ export function StudentPortal() {
     const newTrial: TrialData = {
       id: trialId,
       date: dateStr,
+      title: trialName,
+      createdAt: nowIso,
+      timestamp: nowMs,
       results: {
         [subjectName]: {
           correct,
@@ -948,32 +959,26 @@ export function StudentPortal() {
 
     const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
 
-    // 1. Detailed history
-    const updatedHistory = [newTrial, ...trialHistory];
+    // 1. Detailed history (stored newest-first for history list & "Son Deneme" badge)
+    const updatedHistory = [...sortTrialsChronologically([newTrial, ...trialHistory], { sourceOrder: 'newest-first' })].reverse();
     setTrialHistory(updatedHistory);
 
-    // 2. Simple trial results for charts
+    // 2. Simple trial results for charts (stored chronologically oldest -> newest)
+    const newSimple = {
+      id: trialId,
+      date: dateStr,
+      score: Number(net.toFixed(2)),
+      totalQuestions: correct + incorrect + empty,
+      title: trialName,
+      createdAt: nowIso,
+      timestamp: nowMs
+    };
     let updatedTrials: any[] = [];
     try {
       const existingTrials = JSON.parse(localStorage.getItem(`trial_results_${targetStudentId}`) || '[]');
-      updatedTrials = [
-        ...existingTrials,
-        {
-          id: trialId,
-          date: dateStr,
-          score: Number(net.toFixed(2)),
-          totalQuestions: correct + incorrect + empty,
-          title: trialName
-        }
-      ];
+      updatedTrials = sortTrialsChronologically([...existingTrials, newSimple], { sourceOrder: 'oldest-first' });
     } catch {
-      updatedTrials = [{
-        id: trialId,
-        date: dateStr,
-        score: Number(net.toFixed(2)),
-        totalQuestions: correct + incorrect + empty,
-        title: trialName
-      }];
+      updatedTrials = [newSimple];
     }
 
     // 3. Save to Firestore & localStorage

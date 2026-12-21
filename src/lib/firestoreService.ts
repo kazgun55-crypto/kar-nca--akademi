@@ -17,6 +17,7 @@ import {
   where 
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { sortTrialsChronologically, getTrialNetScore } from './utils';
 
 export interface UserProfile {
   uid: string;
@@ -1105,9 +1106,20 @@ export async function saveStudentTrials(studentId: string, detailedTrials: any[]
   const cleanSimple = simpleTrials ? cleanForFirestore(simpleTrials) : undefined;
 
   try {
+    // Compute chronologically latest net score to keep student card header in sync
+    const chronologicalForScore = cleanDetailed.length > 0
+      ? sortTrialsChronologically(cleanDetailed, { sourceOrder: 'newest-first' })
+      : (cleanSimple && cleanSimple.length > 0
+          ? sortTrialsChronologically(cleanSimple, { sourceOrder: 'oldest-first' })
+          : []);
+    const latestScore = chronologicalForScore.length > 0
+      ? getTrialNetScore(chronologicalForScore[chronologicalForScore.length - 1])
+      : 0;
+
     const updatePayload: any = {
       trialResultsDetailed: cleanDetailed,
-      lastTrialUpdate: new Date().toISOString()
+      lastTrialUpdate: new Date().toISOString(),
+      lastTrialScore: latestScore
     };
     if (cleanSimple) {
       updatePayload.trialResults = cleanSimple;

@@ -42,7 +42,7 @@ import {
   getGradeCategory, 
   Subject 
 } from '../lib/curriculum';
-import { calculateNetScore } from '../lib/utils';
+import { calculateNetScore, sortTrialsChronologically, getTrialNetScore } from '../lib/utils';
 import { getStudentAvatarUrl } from '../lib/avatarUtils';
 import { getStudentTrials, saveStudentTrials } from '../lib/firestoreService';
 import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
@@ -55,6 +55,8 @@ export interface DetailedTrialResult {
   gradeLabel?: string;
   totalNet: number;
   totalQuestions?: number;
+  createdAt?: string;
+  timestamp?: number;
   results: {
     [subject: string]: {
       correct: number;
@@ -72,6 +74,8 @@ export interface SimpleTrialResult {
   score: number;
   title?: string;
   totalQuestions?: number;
+  createdAt?: string;
+  timestamp?: number;
 }
 
 interface StudentTrialAnalysisProps {
@@ -186,34 +190,41 @@ export function StudentTrialAnalysis({
   useEffect(() => {
     if (!student?.id) return;
 
-    // 1. Initial read from localStorage
+    // 1. Initial read from localStorage (normalized newest-first for table display)
     try {
       const cachedDetailed = localStorage.getItem(`trial_results_detailed_${student.id}`);
       const cachedSimple = localStorage.getItem(`trial_results_${student.id}`);
       if (cachedDetailed) {
-        setDetailedTrials(JSON.parse(cachedDetailed));
+        const parsed = JSON.parse(cachedDetailed);
+        setDetailedTrials([...sortTrialsChronologically(parsed, { sourceOrder: 'newest-first' })].reverse());
       }
       if (cachedSimple) {
-        setSimpleTrials(JSON.parse(cachedSimple));
+        const parsed = JSON.parse(cachedSimple);
+        setSimpleTrials([...sortTrialsChronologically(parsed, { sourceOrder: 'oldest-first' })].reverse());
       }
     } catch {}
 
-    // 2. Fetch fresh trials from Firestore
+    // 2. Fetch fresh trials from Firestore (normalized newest-first for table display)
     getStudentTrials(student.id).then((cloud) => {
       if (cloud.detailedTrials && cloud.detailedTrials.length > 0) {
-        setDetailedTrials(cloud.detailedTrials);
-        localStorage.setItem(`trial_results_detailed_${student.id}`, JSON.stringify(cloud.detailedTrials));
+        const normalizedDetailed = [...sortTrialsChronologically(cloud.detailedTrials, { sourceOrder: 'newest-first' })].reverse();
+        setDetailedTrials(normalizedDetailed);
+        localStorage.setItem(`trial_results_detailed_${student.id}`, JSON.stringify(normalizedDetailed));
       }
       if (cloud.simpleTrials && cloud.simpleTrials.length > 0) {
-        setSimpleTrials(cloud.simpleTrials);
+        const normalizedSimple = [...sortTrialsChronologically(cloud.simpleTrials, { sourceOrder: 'oldest-first' })].reverse();
+        setSimpleTrials(normalizedSimple);
         localStorage.setItem(`trial_results_${student.id}`, JSON.stringify(cloud.simpleTrials));
       } else if (cloud.detailedTrials && cloud.detailedTrials.length > 0) {
-        const mapped = cloud.detailedTrials.map((t: any) => ({
+        const normalizedDetailed = [...sortTrialsChronologically(cloud.detailedTrials, { sourceOrder: 'newest-first' })].reverse();
+        const mapped = normalizedDetailed.map((t: any) => ({
           id: t.id,
           date: t.date,
           score: t.totalNet,
           title: t.title || t.name || 'Genel Deneme',
-          totalQuestions: t.totalQuestions || 100
+          totalQuestions: t.totalQuestions || 100,
+          createdAt: t.createdAt,
+          timestamp: t.timestamp
         }));
         setSimpleTrials(mapped);
       }
@@ -283,13 +294,18 @@ export function StudentTrialAnalysis({
       };
     });
 
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
     const newDetailed: DetailedTrialResult = {
-      id: 'trial_' + Date.now(),
-      date: newTrialDate || new Date().toLocaleDateString('tr-TR'),
+      id: 'trial_' + nowMs,
+      date: newTrialDate || new Date(nowMs).toLocaleDateString('tr-TR'),
       title: newTrialTitle.trim(),
       gradeLabel: student.grade,
       totalNet: liveFormTotalNet,
       totalQuestions: liveFormTotalQuestions > 0 ? liveFormTotalQuestions : 100,
+      createdAt: nowIso,
+      timestamp: nowMs,
       results: cleanedResults
     };
 
@@ -298,17 +314,20 @@ export function StudentTrialAnalysis({
       date: newDetailed.date,
       title: newDetailed.title,
       score: newDetailed.totalNet,
-      totalQuestions: newDetailed.totalQuestions
+      totalQuestions: newDetailed.totalQuestions,
+      createdAt: nowIso,
+      timestamp: nowMs
     };
 
-    const updatedDetailed = [newDetailed, ...detailedTrials];
-    const updatedSimple = [newSimple, ...simpleTrials];
+    const updatedDetailed = [...sortTrialsChronologically([newDetailed, ...detailedTrials], { sourceOrder: 'newest-first' })].reverse();
+    const updatedSimpleDesc = [...sortTrialsChronologically([newSimple, ...simpleTrials], { sourceOrder: 'newest-first' })].reverse();
+    const updatedSimpleAsc = [...updatedSimpleDesc].reverse();
 
     setDetailedTrials(updatedDetailed);
-    setSimpleTrials(updatedSimple);
+    setSimpleTrials(updatedSimpleDesc);
 
-    // Save to Firestore and local storage
-    await saveStudentTrials(student.id, updatedDetailed, updatedSimple);
+    // Save detailed newest-first and simple chronologically oldest-first so all charts read oldest -> newest
+    await saveStudentTrials(student.id, updatedDetailed, updatedSimpleAsc);
 
     setShowAddModal(false);
     showToast('Deneme sınavı başarıyla kaydedildi ve analiz güncellendi! 🎯');
@@ -318,21 +337,32 @@ export function StudentTrialAnalysis({
   // Delete Trial
   const handleDeleteTrial = async (trialId: string) => {
     const updatedDetailed = detailedTrials.filter((t) => t.id !== trialId);
-    const updatedSimple = simpleTrials.filter((t) => t.id !== trialId);
+    const updatedSimpleDesc = simpleTrials.filter((t) => t.id !== trialId);
 
     setDetailedTrials(updatedDetailed);
-    setSimpleTrials(updatedSimple);
+    setSimpleTrials(updatedSimpleDesc);
 
-    await saveStudentTrials(student.id, updatedDetailed, updatedSimple);
+    await saveStudentTrials(student.id, updatedDetailed, sortTrialsChronologically(updatedSimpleDesc, { sourceOrder: 'newest-first' }));
     setDeleteConfirmId(null);
     if (selectedTrialDetail?.id === trialId) setSelectedTrialDetail(null);
     showToast('Deneme sınavı kaydı silindi.');
     if (onTrialUpdated) onTrialUpdated();
   };
 
+  // Always derive canonical chronological order: oldest (index 0) -> latest (index length - 1)
+  const chronologicalDetailed = useMemo(
+    () => sortTrialsChronologically(detailedTrials, { sourceOrder: 'newest-first' }),
+    [detailedTrials]
+  );
+  const chronologicalSimple = useMemo(
+    () => sortTrialsChronologically(simpleTrials, { sourceOrder: 'newest-first' }),
+    [simpleTrials]
+  );
+  const chronologicalActive = chronologicalDetailed.length > 0 ? chronologicalDetailed : chronologicalSimple;
+
   // Metrics & KPI calculations
   const kpis = useMemo(() => {
-    if (detailedTrials.length === 0 && simpleTrials.length === 0) {
+    if (chronologicalActive.length === 0) {
       return {
         count: 0,
         latestNet: 0,
@@ -345,33 +375,27 @@ export function StudentTrialAnalysis({
       };
     }
 
-    // Use detailedTrials if available, otherwise simpleTrials
-    const nets = detailedTrials.length > 0 
-      ? detailedTrials.map((t) => Number(t.totalNet) || 0)
-      : simpleTrials.map((t) => Number(t.score) || 0);
-
-    const latest = detailedTrials.length > 0 ? detailedTrials[0] : null;
-    const latestSimple = simpleTrials.length > 0 ? simpleTrials[0] : null;
-
-    const latestNet = latest ? latest.totalNet : (latestSimple ? latestSimple.score : 0);
-    const latestTitle = latest?.title || latestSimple?.title || 'Genel Deneme';
-    const latestDate = latest?.date || latestSimple?.date || '-';
+    const nets = chronologicalActive.map((t: any) => getTrialNetScore(t));
+    const latest: any = chronologicalActive[chronologicalActive.length - 1];
+    const latestNet = getTrialNetScore(latest);
+    const latestTitle = latest?.title || latest?.name || 'Genel Deneme';
+    const latestDate = latest?.date || '-';
 
     const sumNet = nets.reduce((acc, curr) => acc + curr, 0);
     const avgNet = nets.length > 0 ? Number((sumNet / nets.length).toFixed(2)) : 0;
     const maxNet = nets.length > 0 ? Math.max(...nets) : 0;
 
-    // Trend: difference between latest trial and the trial before it
+    // Trend: difference between latest (last) trial and the trial immediately before it
     let netTrend = 0;
     if (nets.length >= 2) {
-      netTrend = Number((nets[0] - nets[1]).toFixed(2));
+      netTrend = Number((nets[nets.length - 1] - nets[nets.length - 2]).toFixed(2));
     }
 
     // Overall accuracy from detailed trials (Doğru / [Doğru + Yanlış + Boş])
     let totalC = 0;
     let totalInc = 0;
     let totalEmp = 0;
-    detailedTrials.forEach((t) => {
+    chronologicalDetailed.forEach((t) => {
       Object.values(t.results || {}).forEach((subRes: any) => {
         totalC += (Number(subRes.correct) || 0);
         totalInc += (Number(subRes.incorrect) || 0);
@@ -382,7 +406,7 @@ export function StudentTrialAnalysis({
     const accuracyRate = totalEvaluated > 0 ? Math.round((totalC / totalEvaluated) * 100) : 0;
 
     return {
-      count: Math.max(detailedTrials.length, simpleTrials.length),
+      count: Math.max(chronologicalDetailed.length, chronologicalSimple.length),
       latestNet,
       latestTitle,
       latestDate,
@@ -391,23 +415,34 @@ export function StudentTrialAnalysis({
       netTrend,
       accuracyRate
     };
-  }, [detailedTrials, simpleTrials]);
+  }, [chronologicalActive, chronologicalDetailed, chronologicalSimple]);
 
-  // Chart Data: chronologically sorted (earliest to latest)
+  // Chart Data: strictly chronological (earliest on the left, LATEST on the right/end)
   const chartData = useMemo(() => {
-    const list = detailedTrials.length > 0
-      ? [...detailedTrials].reverse()
-      : [...simpleTrials].reverse();
+    const dateCounts: Record<string, number> = {};
+    chronologicalActive.forEach((t: any) => {
+      const key = t.date || '';
+      if (key) dateCounts[key] = (dateCounts[key] || 0) + 1;
+    });
+    const dateSeq: Record<string, number> = {};
 
-    return list.map((t: any, idx) => ({
-      name: t.date ? `${t.date}` : `Deneme ${idx + 1}`,
-      title: t.title || `Deneme ${idx + 1}`,
-      net: Number((t.totalNet ?? t.score ?? 0).toFixed(2)),
-      avg: kpis.avgNet
-    }));
-  }, [detailedTrials, simpleTrials, kpis.avgNet]);
+    return chronologicalActive.map((t: any, idx) => {
+      const rawDate = t.date ? `${t.date}` : `Deneme ${idx + 1}`;
+      let displayLabel = rawDate;
+      if (t.date && dateCounts[t.date] > 1) {
+        dateSeq[t.date] = (dateSeq[t.date] || 0) + 1;
+        displayLabel = `${t.date} (#${dateSeq[t.date]})`;
+      }
+      return {
+        name: displayLabel,
+        title: t.title || t.name || `Deneme ${idx + 1}`,
+        net: getTrialNetScore(t),
+        avg: kpis.avgNet
+      };
+    });
+  }, [chronologicalActive, kpis.avgNet]);
 
-  // Subject Performance Aggregation across all detailed trials
+  // Subject Performance Aggregation across all detailed trials (oldest -> newest so last write is latestNet)
   const subjectStats = useMemo(() => {
     const map: {
       [subject: string]: {
@@ -420,7 +455,7 @@ export function StudentTrialAnalysis({
       };
     } = {};
 
-    detailedTrials.forEach((trial, trialIndex) => {
+    chronologicalDetailed.forEach((trial) => {
       Object.entries(trial.results || {}).forEach(([subName, res]: [string, any]) => {
         if (!map[subName]) {
           map[subName] = {
@@ -442,9 +477,7 @@ export function StudentTrialAnalysis({
         map[subName].totalEmpty += emp;
         map[subName].totalNet += net;
         map[subName].trialsCount += 1;
-        if (trialIndex === 0) {
-          map[subName].latestNet = Number(net.toFixed(2));
-        }
+        map[subName].latestNet = Number(net.toFixed(2));
       });
     });
 
@@ -463,7 +496,7 @@ export function StudentTrialAnalysis({
         trialsCount: data.trialsCount
       };
     }).sort((a, b) => b.avgNet - a.avgNet);
-  }, [detailedTrials, penalty]);
+  }, [chronologicalDetailed, penalty]);
 
   // Wrong Topics Aggregation across all detailed trials
   const wrongTopicsAggregation = useMemo(() => {
@@ -984,9 +1017,9 @@ export function StudentTrialAnalysis({
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/5 text-xs">
-              {detailedTrials.length > 0 ? (
-                detailedTrials.map((trial, idx) => {
-                  const prevTrial = detailedTrials[idx + 1];
+              {chronologicalDetailed.length > 0 ? (
+                [...chronologicalDetailed].reverse().map((trial, idx, descList) => {
+                  const prevTrial = descList[idx + 1];
                   const diff = prevTrial ? Number((trial.totalNet - prevTrial.totalNet).toFixed(2)) : null;
 
                   return (
@@ -1037,25 +1070,39 @@ export function StudentTrialAnalysis({
                     </tr>
                   );
                 })
-              ) : simpleTrials.length > 0 ? (
-                simpleTrials.map((st, idx) => (
-                  <tr key={st.id} className="hover:bg-surface-container-low/60 transition-colors">
-                    <td className="py-3.5 px-3 font-semibold text-on-surface-variant">{st.date}</td>
-                    <td className="py-3.5 px-3 font-black text-on-surface">{st.title || 'Genel Deneme'}</td>
-                    <td className="py-3.5 px-3 text-on-surface-variant">{st.totalQuestions || 100} Soru</td>
-                    <td className="py-3.5 px-3 font-black text-base text-primary">{st.score.toFixed(2)} Net</td>
-                    <td className="py-3.5 px-3 text-on-surface-variant">-</td>
-                    <td className="py-3.5 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTrial(st.id)}
-                        className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+              ) : chronologicalSimple.length > 0 ? (
+                [...chronologicalSimple].reverse().map((st, idx, descList) => {
+                  const prevSt = descList[idx + 1];
+                  const diff = prevSt ? Number((st.score - prevSt.score).toFixed(2)) : null;
+                  return (
+                    <tr key={st.id} className="hover:bg-surface-container-low/60 transition-colors">
+                      <td className="py-3.5 px-3 font-semibold text-on-surface-variant">{st.date}</td>
+                      <td className="py-3.5 px-3 font-black text-on-surface">{st.title || 'Genel Deneme'}</td>
+                      <td className="py-3.5 px-3 text-on-surface-variant">{st.totalQuestions || 100} Soru</td>
+                      <td className="py-3.5 px-3 font-black text-base text-primary">{st.score.toFixed(2)} Net</td>
+                      <td className="py-3.5 px-3">
+                        {diff !== null ? (
+                          <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                            diff >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                          }`}>
+                            {diff >= 0 ? `+${diff}` : `${diff}`} Net
+                          </span>
+                        ) : (
+                          <span className="text-on-surface-variant text-[10px]">-</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTrial(st.id)}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-on-surface-variant italic">
@@ -1495,18 +1542,20 @@ export function AllStudentsTrialOverview({
         if (sim) simpleTrials = JSON.parse(sim);
       } catch {}
 
-      const latest = detailedTrials[0] || simpleTrials[0] || null;
-      const latestNet = latest ? (latest.totalNet ?? latest.score ?? 0) : (Number(s.lastTrialScore) || 0);
+      const sortedDetailed = sortTrialsChronologically(detailedTrials, { sourceOrder: 'newest-first' });
+      const sortedSimple = sortTrialsChronologically(simpleTrials, { sourceOrder: 'oldest-first' });
+      const activeSorted = sortedDetailed.length > 0 ? sortedDetailed : sortedSimple;
+
+      const latest = activeSorted.length > 0 ? activeSorted[activeSorted.length - 1] : null;
+      const latestNet = latest ? getTrialNetScore(latest) : (Number(s.lastTrialScore) || 0);
       const latestTitle = latest?.title || latest?.name || (latestNet > 0 ? 'Son Deneme' : 'Kayıt Yok');
       const latestDate = latest?.date || '-';
 
-      const trialCount = Math.max(detailedTrials.length, simpleTrials.length);
+      const trialCount = Math.max(sortedDetailed.length, sortedSimple.length);
 
       let prevNet: number | null = null;
-      if (detailedTrials.length >= 2) {
-        prevNet = detailedTrials[1].totalNet;
-      } else if (simpleTrials.length >= 2) {
-        prevNet = simpleTrials[1].score;
+      if (activeSorted.length >= 2) {
+        prevNet = getTrialNetScore(activeSorted[activeSorted.length - 2]);
       }
       const netDiff = prevNet !== null ? Number((latestNet - prevNet).toFixed(2)) : null;
 

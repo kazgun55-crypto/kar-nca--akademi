@@ -9,7 +9,9 @@ import {
   isQuestionTask, 
   isReadingTask,
   isVideoTask,
-  calculateNetScore 
+  calculateNetScore,
+  parseTrialTimestamp,
+  sortTrialsChronologically
 } from './utils';
 
 export interface AnalysisInput {
@@ -232,39 +234,7 @@ export function generateSmartAnalysis(input: AnalysisInput = {}) {
     }
   });
 
-  // Helper to parse dates and timestamps from any trial format
-  function parseTrialTimestamp(tr: any): number {
-    if (!tr) return 0;
-    if (tr.timestamp) {
-      const t = new Date(tr.timestamp).getTime();
-      if (!isNaN(t) && t > 0) return t;
-    }
-    if (tr.createdAt) {
-      const t = new Date(tr.createdAt).getTime();
-      if (!isNaN(t) && t > 0) return t;
-    }
-    if (tr.id && typeof tr.id === 'string' && tr.id.startsWith('trial_')) {
-      const num = Number(tr.id.replace('trial_', ''));
-      if (!isNaN(num) && num > 1000000000) return num;
-    }
-    if (tr.date && typeof tr.date === 'string') {
-      const dStr = tr.date.trim();
-      const ddmmyyyy = dStr.match(/^(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})$/);
-      if (ddmmyyyy) {
-        const d = new Date(Number(ddmmyyyy[3]), Number(ddmmyyyy[2]) - 1, Number(ddmmyyyy[1])).getTime();
-        if (!isNaN(d)) return d;
-      }
-      const ddmm = dStr.match(/^(\d{1,2})[./\-](\d{1,2})$/);
-      if (ddmm) {
-        const year = new Date().getFullYear();
-        const d = new Date(year, Number(ddmm[2]) - 1, Number(ddmm[1])).getTime();
-        if (!isNaN(d)) return d;
-      }
-      const standard = new Date(dStr).getTime();
-      if (!isNaN(standard) && standard > 0) return standard;
-    }
-    return 0;
-  }
+  // Uses shared parseTrialTimestamp from ./utils for consistent chronological sorting across the app
 
   // Helper to accurately extract net score from trial object (including from branch sums)
   function extractTrialScore(tr: any, gradeLabel?: string): number {
@@ -315,7 +285,9 @@ export function generateSmartAnalysis(input: AnalysisInput = {}) {
     }
   });
 
-  const combinedTrials = Array.from(uniqueTrialsMap.values());
+  const combinedTrials = sortTrialsChronologically(Array.from(uniqueTrialsMap.values()), {
+    sourceOrder: detailedTrialList.length > 0 ? 'newest-first' : 'oldest-first'
+  });
 
   let latestTrialNet = 0;
   let highestTrialNet = 0;
@@ -324,12 +296,6 @@ export function generateSmartAnalysis(input: AnalysisInput = {}) {
   const allTrialScores: number[] = [];
   const trialBranchStats: Record<string, { correct: number; incorrect: number; empty: number; net: number; count: number }> = {};
   const trialMistakesList: { subject: string; topic: string; count: number }[] = [];
-
-  // Sort combinedTrials chronologically (oldest to newest) when timestamps are available
-  const hasValidTimestamps = combinedTrials.some(t => parseTrialTimestamp(t) > 0);
-  if (hasValidTimestamps) {
-    combinedTrials.sort((a, b) => parseTrialTimestamp(a) - parseTrialTimestamp(b));
-  }
 
   combinedTrials.forEach((tr: any) => {
     if (!tr) return;
@@ -366,22 +332,10 @@ export function generateSmartAnalysis(input: AnalysisInput = {}) {
     }
   });
 
-  // Accurately determine latestTrialNet
+  // Accurately determine latestTrialNet from the last element of chronologically sorted combinedTrials
   if (combinedTrials.length > 0) {
     const lastCombined = combinedTrials[combinedTrials.length - 1];
     latestTrialNet = extractTrialScore(lastCombined, grade);
-
-    // If detailedTrialList was stored in reverse order (newest first at index 0)
-    if (detailedTrialList.length > 0) {
-      const ts0 = parseTrialTimestamp(detailedTrialList[0]);
-      const tsLast = parseTrialTimestamp(lastCombined);
-      if (ts0 >= tsLast || tsLast === 0) {
-        const score0 = extractTrialScore(detailedTrialList[0], grade);
-        if (score0 > 0 || (score0 === 0 && latestTrialNet === 0)) {
-          latestTrialNet = score0;
-        }
-      }
-    }
   }
 
   // Explicit input override if provided by caller
@@ -978,12 +932,16 @@ export function buildAiPromptData(smartStats: any, input: AnalysisInput) {
     return `${d}:\n${lines}`;
   }).join('\n\n');
 
-  // 2. Format Trials
-  const formattedTrials = Array.isArray(trialResults) && trialResults.length > 0
-    ? trialResults.map((tr: any, i: number) => {
-        const score = tr.totalNet || tr.net || tr.score || 0;
+  // 2. Format Trials (strictly chronological: oldest first, latest LAST)
+  const orderedPromptTrials = Array.isArray(trialResults) && trialResults.length > 0
+    ? sortTrialsChronologically(trialResults, { sourceOrder: 'newest-first' })
+    : [];
+  const formattedTrials = orderedPromptTrials.length > 0
+    ? orderedPromptTrials.map((tr: any, i: number) => {
+        const score = tr.totalNet ?? tr.net ?? tr.score ?? 0;
         const dateStr = tr.date ? ` (${tr.date})` : '';
-        return `${i + 1}) ${tr.title || tr.name || 'Deneme Sınavı'}: Net: ${score}${dateStr}`;
+        const latestTag = i === orderedPromptTrials.length - 1 ? ' [SON DENEME]' : '';
+        return `${i + 1}) ${tr.title || tr.name || 'Deneme Sınavı'}: Net: ${score}${dateStr}${latestTag}`;
       }).join('\n')
     : 'Henüz deneme sınavı kaydı bulunmuyor.';
 
