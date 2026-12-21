@@ -2,12 +2,19 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Calendar, PlayCircle, BookOpen, BookMarked, CheckCircle2, Clock, Plus, User, Send, 
   Trash2, ClipboardCheck, Award, Repeat, Sparkles, Users, Check, Share2, Copy,
-  ExternalLink, X, Target, ChevronDown, FolderOpen
+  ExternalLink, X, Target, ChevronDown, FolderOpen, Layers, GraduationCap
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { parseVideoUrl, getYoutubeId } from '../lib/videoUtils';
 import { calculateWeeklyQuestionStats } from '../lib/utils';
 import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
+import { TopicPickerModal } from '../components/TopicPickerModal';
+import {
+  CurriculumTrack,
+  isHighSchoolGrade,
+  getCurriculumLabelForGrade,
+  getCurriculumTrackLabel
+} from '../lib/curriculum';
 import { 
   saveStudentTasks, 
   getStudentTasks, 
@@ -70,6 +77,19 @@ export function AssignmentFlow() {
   const [studentResources, setStudentResources] = useState<StudentResource[]>([]);
   const [resourceSubjectFilter, setResourceSubjectFilter] = useState<string>('all');
   const [showResourcesModal, setShowResourcesModal] = useState<boolean>(false);
+  const [programTrack, setProgramTrack] = useState<CurriculumTrack>('tyt');
+  const [showTopicPickerModal, setShowTopicPickerModal] = useState<boolean>(false);
+
+  const selectedTargetStudent = useMemo(
+    () => (assignedStudentId !== 'all' ? allStudents.find(s => s.id === assignedStudentId) : null),
+    [assignedStudentId, allStudents]
+  );
+  const targetStudentGrade = selectedTargetStudent?.grade || '12. Sınıf';
+  const showCurriculumTrackPicker = isHighSchoolGrade(targetStudentGrade);
+  const targetGradeLabel = getCurriculumLabelForGrade(targetStudentGrade);
+  const activeTrackLabel = showCurriculumTrackPicker
+    ? getCurriculumTrackLabel(programTrack, targetStudentGrade)
+    : targetGradeLabel;
 
   useEffect(() => {
     if (assignedStudentId && assignedStudentId !== 'all') {
@@ -796,6 +816,48 @@ export function AssignmentFlow() {
                     </select>
                   </div>
 
+                  {/* Müfredat / Konu Seçici (Weekly Sidebar) */}
+                  {newTaskType !== 'book' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant ml-1 flex items-center gap-1">
+                          <GraduationCap className="w-3.5 h-3.5 text-primary" />
+                          Müfredat / Konu
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowTopicPickerModal(true)}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>{activeTrackLabel} Konu Seç</span>
+                        </button>
+                      </div>
+                      {showCurriculumTrackPicker && (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 'tyt' as CurriculumTrack, label: 'TYT', activeClass: 'bg-indigo-600 text-white border-indigo-600' },
+                            { id: 'ayt' as CurriculumTrack, label: 'AYT', activeClass: 'bg-violet-600 text-white border-violet-600' },
+                            { id: 'grade' as CurriculumTrack, label: targetGradeLabel, activeClass: 'bg-emerald-600 text-white border-emerald-600' }
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setProgramTrack(opt.id)}
+                              className={`py-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                                programTrack === opt.id
+                                  ? opt.activeClass
+                                  : 'bg-surface-container-high border-transparent text-on-surface-variant hover:text-on-surface'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="space-y-2">
                     <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant ml-1">Görev Başlığı</label>
                     <input 
@@ -1143,6 +1205,48 @@ export function AssignmentFlow() {
                     </div>
                   </div>
 
+                  {/* Müfredat / Konu Seçici (Daily Sidebar) */}
+                  {newTaskType !== 'book' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant ml-1 flex items-center gap-1">
+                          <GraduationCap className="w-3.5 h-3.5 text-primary" />
+                          Müfredat / Konu
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowTopicPickerModal(true)}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>{activeTrackLabel} Konu Seç</span>
+                        </button>
+                      </div>
+                      {showCurriculumTrackPicker && (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 'tyt' as CurriculumTrack, label: 'TYT', activeClass: 'bg-indigo-600 text-white border-indigo-600' },
+                            { id: 'ayt' as CurriculumTrack, label: 'AYT', activeClass: 'bg-violet-600 text-white border-violet-600' },
+                            { id: 'grade' as CurriculumTrack, label: targetGradeLabel, activeClass: 'bg-emerald-600 text-white border-emerald-600' }
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setProgramTrack(opt.id)}
+                              className={`py-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                                programTrack === opt.id
+                                  ? opt.activeClass
+                                  : 'bg-surface-container-high border-transparent text-on-surface-variant hover:text-on-surface'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Task Title & Presets */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant ml-1">
@@ -1470,6 +1574,23 @@ export function AssignmentFlow() {
           />
         );
       })()}
+
+      {/* TYT / AYT / Sınıf Konu Seçici Açılır Penceresi */}
+      <TopicPickerModal
+        isOpen={showTopicPickerModal}
+        onClose={() => setShowTopicPickerModal(false)}
+        studentGrade={targetStudentGrade}
+        studentName={selectedTargetStudent?.name}
+        initialTrack={showCurriculumTrackPicker ? programTrack : 'grade'}
+        onSelectTopic={({ track, trackLabel, subject, topicTitle }) => {
+          setProgramTrack(track);
+          setNewTaskTitle(`${trackLabel} ${subject} - ${topicTitle}`);
+          if (!newTaskAmount && newTaskType === 'question') {
+            setNewTaskAmount('30 Soru');
+          }
+          showToast(`${trackLabel} • ${subject}: "${topicTitle}" ödev formuna aktarıldı!`);
+        }}
+      />
     </div>
   );
 }

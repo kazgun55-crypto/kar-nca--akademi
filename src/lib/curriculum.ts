@@ -731,6 +731,498 @@ export function getGradeCategory(grade: string = ''): '8' | '9' | '10' | 'yks' {
   return 'yks';
 }
 
+export type CurriculumTrack = 'tyt' | 'ayt' | 'grade';
+
+export interface CurriculumTopicItem {
+  title: string;
+  description?: string;
+}
+
+export interface CurriculumSubjectDetail {
+  name: string;
+  topics: CurriculumTopicItem[];
+}
+
+// TYT (Temel Yeterlilik Testi) Resmi Konu Listesi ve Alt Konu Açıklamaları
+export const TYT_SUBJECTS_DETAIL: CurriculumSubjectDetail[] = [
+  {
+    name: 'Türkçe',
+    topics: [
+      {
+        title: 'Sözcükte Anlam',
+        description: 'Gerçek, mecaz, terim anlam; eş/zıt anlamlılık; deyimler ve atasözleri; ikilemeler; sözcükte anlam olayları.'
+      },
+      {
+        title: 'Cümlede Anlam',
+        description: 'Neden-sonuç, amaç-sonuç, koşul-sonuç; öznel-nesnel yargılar; cümle yorumlama; doğrudan ve dolaylı anlatım; kesin yargı çıkarma.'
+      },
+      {
+        title: 'Paragrafta Anlam',
+        description: 'Ana düşünce, yardımcı düşünce, konu, başlık; anlatım teknikleri (öyküleme, betimleme, açıklama, tartışma); düşünceyi geliştirme yolları; paragrafın yapısı (akışı bozan cümle, ikiye bölme, yer değiştirme).'
+      },
+      {
+        title: 'Ses Bilgisi',
+        description: 'Ünlü uyumları, ünlü düşmesi, ünlü türemesi, ünlü daralması; ünsüz yumuşaması, ünsüz benzeşmesi, ünsüz düşmesi, ünsüz türemesi; ulama, kaynaştırma.'
+      },
+      {
+        title: 'Yazım Kuralları',
+        description: 'Büyük harflerin kullanımı, ayrı ve bitişik yazılan kelimeler, "de/da" ve "ki"nin yazımı, "mi" soru ekinin yazımı, sayıların ve kısaltmaların yazımı.'
+      },
+      {
+        title: 'Noktalama İşaretleri',
+        description: 'Nokta, virgül, noktalı virgül, iki nokta, üç nokta, soru/ünlem işaretleri, kesme işareti, tırnak işareti, kısa/uzun çizgi, parantez.'
+      },
+      {
+        title: 'Sözcükte Yapı',
+        description: 'Kök (isim/fiil), ekler (yapım ve çekim ekleri), basit-türemiş-birleşik sözcükler.'
+      },
+      {
+        title: 'Sözcük Türleri',
+        description: 'İsimler, sıfatlar, zamirler, zarflar, edat-bağlaç-ünlem, fiiller (kip, kişi, ek fiil, fiilde yapı, fiilde çatı), fiilimsiler (isim-fiil, sıfat-fiil, zarf-fiil).'
+      },
+      {
+        title: 'Cümlenin Ögeleri',
+        description: 'Temel ögeler (özne, yüklem), yardımcı ögeler (nesne, dolaylı tümleç, zarf tümleci), ara sözler, cümle vurgusu.'
+      },
+      {
+        title: 'Cümle Türleri',
+        description: 'Anlamına göre, yükleminin türüne göre, yükleminin yerine göre (öge dizilişi), yapısına göre cümleler.'
+      },
+      {
+        title: 'Anlatım Bozuklukları',
+        description: 'Anlama dayalı (bağdaşıklık) ve yapıya dayalı (bağlaşıklık) bozukluklar.'
+      }
+    ]
+  },
+  {
+    name: 'Matematik',
+    topics: [
+      {
+        title: 'Temel Kavramlar',
+        description: 'Sayı kümeleri, tek-çift sayılar, pozitif-negatif sayılar, asal sayılar, faktöriyel, ardışık sayılar.'
+      },
+      {
+        title: 'Sayı Basamakları',
+        description: 'Çözümleme, taban aritmetiği (temel mantık).'
+      },
+      {
+        title: 'Bölme ve Bölünebilme',
+        description: 'Bölme algoritması, bölünebilme kuralları (2, 3, 4, 5, 8, 9, 10, 11).'
+      },
+      {
+        title: 'EBOB - EKOK',
+        description: 'Asal çarpanlara ayırma, EBOB-EKOK bulma ve problemleri.'
+      },
+      {
+        title: 'Rasyonel ve Ondalık Sayılar',
+        description: 'Dört işlem, sıralama, devirli ondalık sayılar.'
+      },
+      {
+        title: 'Basit Eşitsizlikler ve Mutlak Değer',
+        description: 'Eşitsizlik özellikleri, mutlak değerli denklemler ve eşitsizlikler.'
+      },
+      {
+        title: 'Üslü ve Köklü Sayılar',
+        description: 'Özellikler, dört işlem, sıralama, denklemler, rasyonel yapma.'
+      },
+      {
+        title: 'Çarpanlara Ayırma',
+        description: 'Ortak çarpan, gruplandırma, özdeşlikler, sadeleştirme.'
+      },
+      {
+        title: 'Oran - Orantı',
+        description: 'Doğru, ters ve bileşik orantı; aritmetik ve geometrik ortalama.'
+      },
+      {
+        title: 'Denklem Çözme',
+        description: 'Birinci dereceden bir ve iki bilinmeyenli denklemler.'
+      },
+      {
+        title: 'Problemler',
+        description: 'Sayı, kesir, yaş, işçi, hareket (hız), yüzde, kar-zarar, karışım ve grafik problemleri.'
+      },
+      {
+        title: 'Kümeler ve Kartezyen Çarpım',
+        description: 'Küme işlemleri, Venn şeması, küme problemleri, kartezyen çarpım.'
+      },
+      {
+        title: 'Mantık',
+        description: 'Önermeler, bileşik önermeler, niceleyiciler.'
+      },
+      {
+        title: 'Fonksiyonlar',
+        description: 'Tanım ve değer kümesi, fonksiyon türleri, bileşke ve ters fonksiyon, grafik okuma.'
+      },
+      {
+        title: 'Polinomlar',
+        description: 'Polinom kavramı, dört işlem, kalan bulma (temel düzey).'
+      },
+      {
+        title: 'İkinci Dereceden Denklemler',
+        description: 'Kök bulma, diskriminant (delta), kök-katsayı ilişkileri (temel düzey).'
+      },
+      {
+        title: 'Sayma ve Olasılık',
+        description: 'Permütasyon, kombinasyon, binom açılımı, basit olayların olasılığı.'
+      },
+      {
+        title: 'Veri ve İstatistik',
+        description: 'Merkezi eğilim ve yayılım ölçüleri (mod, medyan, ortalama, açıklık, standart sapma).'
+      }
+    ]
+  },
+  {
+    name: 'Geometri',
+    topics: [
+      {
+        title: 'Temel Kavramlar ve Açılar',
+        description: 'Doğruda açılar, üçgende açılar.'
+      },
+      {
+        title: 'Üçgenler',
+        description: 'Dik üçgen (Öklid, Pisagor), ikizkenar ve eşkenar üçgen, açıortay, kenarortay, eşlik ve benzerlik, üçgende alan, açı-kenar bağıntıları.'
+      },
+      {
+        title: 'Çokgenler ve Dörtgenler',
+        description: 'Genel dörtgenler, yamuk, paralelkenar, eşkenar dörtgen, dikdörtgen, kare, deltoid.'
+      },
+      {
+        title: 'Katı Cisimler',
+        description: 'Prizmalar, piramitler (küp, dikdörtgenler prizması, üçgen prizma vb. alan ve hacim hesaplamaları).'
+      }
+    ]
+  },
+  {
+    name: 'Fizik',
+    topics: [
+      {
+        title: 'Fizik Bilimine Giriş',
+        description: 'Fiziğin alt dalları, temel ve türetilmiş büyüklükler, skaler ve vektörel büyüklükler.'
+      },
+      {
+        title: 'Madde ve Özellikleri',
+        description: 'Kütle, hacim, özkütle, dayanıklılık, adezyon, kohezyon, yüzey gerilimi, kılcallık.'
+      },
+      {
+        title: 'Hareket ve Kuvvet',
+        description: 'Doğrusal hareket (konum, hız, ivme), Newton’un hareket yasaları, sürtünme kuvveti.'
+      },
+      {
+        title: 'İş, Güç ve Enerji',
+        description: 'Mekanik iş, güç, kinetik ve potansiyel enerji, enerjinin korunumu, verim.'
+      },
+      {
+        title: 'Isı, Sıcaklık ve Genleşme',
+        description: 'Isı ve sıcaklık kavramları, termometreler, hal değişimi, ısı iletim yolları, genleşme.'
+      },
+      {
+        title: 'Elektrostatik',
+        description: 'Elektriklenme çeşitleri, elektroskop, elektriksel kuvvet (Coulomb), elektrik alan.'
+      },
+      {
+        title: 'Elektrik ve Manyetizma',
+        description: 'Akım, direnç, potansiyel fark, Ohm yasası, devre bağlama, mıknatıslar ve manyetik alan.'
+      },
+      {
+        title: 'Basınç ve Kaldırma Kuvveti',
+        description: 'Katı, sıvı ve gaz basıncı; açık hava basıncı; Arşimet ilkesi ve kaldırma kuvveti.'
+      },
+      {
+        title: 'Dalgalar',
+        description: 'Temel dalga kavramları, yay, su, ses ve deprem dalgaları.'
+      },
+      {
+        title: 'Optik',
+        description: 'Aydınlanma, gölge, düzlem/küresel aynalar, ışığın kırılması, mercekler, prizmalar ve renkler.'
+      }
+    ]
+  },
+  {
+    name: 'Kimya',
+    topics: [
+      {
+        title: 'Kimya Bilimi',
+        description: 'Simyadan kimyaya, kimya disiplinleri, element ve bileşikler, laboratuvar güvenlik kuralları.'
+      },
+      {
+        title: 'Atom ve Periyodik Sistem',
+        description: 'Atom modelleri, atomun yapısı, periyodik cetvel, periyodik özellikler (atom yarıçapı, iyonlaşma enerjisi, elektronegatiflik).'
+      },
+      {
+        title: 'Kimyasal Türler Arası Etkileşimler',
+        description: 'Güçlü etkileşimler (iyonik, kovalent, metalik), zayıf etkileşimler (Van der Waals, hidrojen bağı), fiziksel ve kimyasal değişimler.'
+      },
+      {
+        title: 'Maddenin Halleri',
+        description: 'Katılar, sıvılar (buhar basıncı, viskozite), gazlar, plazmalar, hal değişim grafikleri.'
+      },
+      {
+        title: 'Doğa ve Kimya',
+        description: 'Su ve hayat, çevre kimyası (hava, su, toprak kirliliği).'
+      },
+      {
+        title: 'Kimyanın Temel Kanunları ve Kimyasal Hesaplamalar',
+        description: 'Kütlenin korunumu, sabit ve katlı oranlar, mol kavramı, tepkime türleri ve denkleştirme, stokiyometrik hesaplamalar.'
+      },
+      {
+        title: 'Karışımlar',
+        description: 'Homojen ve heterojen karışımlar, derişim birimleri (kütlece/hacimce yüzde), ayırma ve saflaştırma yöntemleri.'
+      },
+      {
+        title: 'Asitler, Bazlar ve Tuzlar',
+        description: 'Özellikleri, pH kavramı, indikatörler, nötralleşme tepkimeleri, yaygın asit/baz/tuzların kullanım alanları.'
+      },
+      {
+        title: 'Kimya Her Yerde',
+        description: 'Temizlik maddeleri, polimerler, kozmetikler, ilaçlar, gıdalar.'
+      }
+    ]
+  },
+  {
+    name: 'Biyoloji',
+    topics: [
+      {
+        title: 'Yaşam Bilimi Biyoloji',
+        description: 'Canlıların ortak özellikleri, temel bileşenler (inorganik: su, mineral, asit-baz-tuz; organik: karbonhidrat, yağ, protein, enzim, vitamin, nükleik asit, ATP).'
+      },
+      {
+        title: 'Hücre',
+        description: 'Hücre zarı ve madde alışverişi (pasif/aktif taşıma, endositoz, ekzositoz), organeller, çekirdek, prokaryot-ökaryot farkı.'
+      },
+      {
+        title: 'Canlılar Dünyası',
+        description: 'Sınıflandırma basamakları, 6 alem (arkeler, bakteriler, protista, mantarlar, bitkiler, hayvanlar) ve virüsler.'
+      },
+      {
+        title: 'Hücre Bölünmeleri',
+        description: 'Mitoz ve eşeysiz üreme, mayoz ve eşeyli üreme.'
+      },
+      {
+        title: 'Kalıtımın Genel İlkeleri',
+        description: 'Mendel ilkeleri, çaprazlamalar, kan grupları, eşeye bağlı kalıtım, soyağaçları.'
+      },
+      {
+        title: 'Ekosistem Ekolojisi ve Güncel Çevre Sorunları',
+        description: 'Ekosistemin bileşenleri, besin zinciri ve enerji piramidi, madde döngüleri (karbon, azot, su), çevre sorunları ve biyoçeşitlilik.'
+      }
+    ]
+  },
+  {
+    name: 'Tarih',
+    topics: [
+      {
+        title: 'Tarih ve Zaman',
+        description: 'Tarihe yardımcı bilimler, takvim sistemleri, olay ve olgu.'
+      },
+      {
+        title: 'İnsanlığın İlk Dönemleri',
+        description: 'İlk çağ uygarlıkları (Mezopotamya, Anadolu, Mısır, Yunan vb.).'
+      },
+      {
+        title: 'Orta Çağ’da Dünya',
+        description: 'Kavimler Göçü, feodalite, ticaret yolları (İpek, Baharat, Kral).'
+      },
+      {
+        title: 'İlk ve Orta Çağlarda Türk Dünyası',
+        description: 'Asya Hun, Göktürk, Uygur devletleri; kültür ve uygarlık.'
+      },
+      {
+        title: 'İslam Medeniyetinin Doğuşu',
+        description: 'Hz. Muhammed, Dört Halife, Emevi ve Abbasi dönemleri.'
+      },
+      {
+        title: 'Türklerin İslamiyet’i Kabulü ve İlk Türk-İslam Devletleri',
+        description: 'Karahanlılar, Gazneliler, Büyük Selçuklu Devleti.'
+      },
+      {
+        title: 'Yerleşme ve Devletleşme Sürecinde Selçuklu Türkiyesi',
+        description: 'Anadolu Selçuklu Devleti, Haçlı Seferleri, Moğol istilası.'
+      },
+      {
+        title: 'Beylikten Devlete Osmanlı Siyaseti',
+        description: 'Kuruluş dönemi fetihleri, iskan ve istimalet politikası.'
+      },
+      {
+        title: 'Dünya Gücü Osmanlı',
+        description: 'İstanbul’un fethi, Yavuz ve Kanuni dönemleri, coğrafi keşiflerin etkileri.'
+      },
+      {
+        title: 'Değişen Dünya Dengeleri Karşısında Osmanlı Siyaseti',
+        description: 'Duraklama ve gerileme dönemleri, ıslahatlar (Lale Devri vb.).'
+      },
+      {
+        title: 'Değişim Çağında Avrupa ve Osmanlı',
+        description: 'Rönesans, Reform, Aydınlanma, Fransız İhtilali, Sanayi İnkılabı ve Tanzimat/Islahat Fermanları, Meşrutiyet.'
+      },
+      {
+        title: 'XX. Yüzyıl Başlarında Osmanlı Devleti ve Dünya',
+        description: 'Trablusgarp, Balkan Savaşları, I. Dünya Savaşı ve Mondros Ateşkesi.'
+      },
+      {
+        title: 'Milli Mücadele',
+        description: 'Cemiyetler, kongreler, TBMM’nin açılması, cepheler (Doğu, Güney, Batı), Mudanya ve Lozan.'
+      },
+      {
+        title: 'Atatürkçülük ve Türk İnkılabı',
+        description: 'Atatürk ilkeleri ve inkılapları.'
+      }
+    ]
+  },
+  {
+    name: 'Coğrafya',
+    topics: [
+      {
+        title: 'Doğa ve İnsan',
+        description: 'Coğrafyanın bölümleri, insan-doğa etkileşimi.'
+      },
+      {
+        title: 'Dünya’nın Şekli ve Hareketleri',
+        description: 'Günlük ve yıllık hareketlerin sonuçları, mevsimler.'
+      },
+      {
+        title: 'Coğrafi Konum',
+        description: 'Paralel-meridyenler, yerel saat hesaplamaları, Türkiye\'nin özel ve matematik konumu.'
+      },
+      {
+        title: 'Harita Bilgisi',
+        description: 'Projeksiyonlar, ölçekler, izohips (eş yükselti eğrileri) haritaları.'
+      },
+      {
+        title: 'Atmosfer ve İklim',
+        description: 'Atmosferin katmanları, sıcaklık, basınç ve rüzgarlar, nem ve yağış, büyük iklim tipleri ve Türkiye iklimi.'
+      },
+      {
+        title: 'Yeryüzünün Şekillenmesi (İç ve Dış Kuvvetler)',
+        description: 'Orojenez, epirojenez, volkanizma, depremler; akarsular, rüzgarlar, buzullar, dalgalar, karstik şekiller ve Türkiye’nin yer şekilleri.'
+      },
+      {
+        title: 'Nüfus ve Yerleşme',
+        description: 'Nüfus piramitleri, dağılışı, göçler, yerleşme dokuları.'
+      },
+      {
+        title: 'Bölge Kavramı ve Ulaşım',
+        description: 'Doğal ve beşeri bölgeler, dünyadaki önemli boğazlar ve kanallar.'
+      },
+      {
+        title: 'Doğal Afetler',
+        description: 'Deprem, sel, heyelan, çığ, erozyon, orman yangınları.'
+      }
+    ]
+  },
+  {
+    name: 'Felsefe',
+    topics: [
+      {
+        title: 'Felsefeyi Tanıma',
+        description: 'Felsefi düşüncenin özellikleri, felsefenin işlevi.'
+      },
+      {
+        title: 'Felsefe ile Düşünme',
+        description: 'Akıl yürütme biçimleri, mantık hataları.'
+      },
+      {
+        title: 'Felsefenin Temel Konuları ve Problemleri',
+        description: 'Varlık felsefesi (ontoloji), bilgi felsefesi (epistemoloji), bilim felsefesi, ahlak felsefesi (etik), din felsefesi, siyaset felsefesi, sanat felsefesi.'
+      },
+      {
+        title: 'Felsefi Okuma ve Yazma',
+        description: 'Metin çözümleme ve felsefi argümantasyon.'
+      },
+      {
+        title: 'Felsefe Tarihi (Dönemler)',
+        description: 'MÖ 6. yy - MS 2. yy (İlk Çağ), MS 2. yy - MS 15. yy (Orta Çağ), 15-17. yy (Rönesans ve Modern), 18-19. yy (Aydınlanma), 20. yy (Çağdaş) felsefeleri.'
+      }
+    ]
+  },
+  {
+    name: 'Din Kültürü ve Ahlak Bilgisi',
+    topics: [
+      {
+        title: 'Bilgi ve İnanç',
+        description: 'İslam’da bilgi kaynakları, iman esasları.'
+      },
+      {
+        title: 'İslam ve İbadet',
+        description: 'Temel ibadetler (namaz, oruç, zekat, hac, kurban) ve önemi.'
+      },
+      {
+        title: 'Ahlak ve Değerler',
+        description: 'İslam ahlakı, temel değerler (adalet, hikmet, iffet, şecaat).'
+      },
+      {
+        title: 'Allah-İnsan İlişkisi',
+        description: 'İbadet, dua, tövbe, Kur\'an okuma.'
+      },
+      {
+        title: 'Hz. Muhammed ve Gençlik',
+        description: 'Peygamberin örnek şahsiyeti.'
+      },
+      {
+        title: 'Din ve Hayat',
+        description: 'Din-aile, din-çevre, din-kültür ilişkisi.'
+      },
+      {
+        title: 'Güncel Dini Meseleler & Yaşayan Dinler',
+        description: 'Hristiyanlık, Yahudilik, Hinduizm, Budizm hakkında temel bilgiler ve tasavvufi yorumlar.'
+      }
+    ]
+  }
+];
+
+export const TYT_SUBJECTS: Subject[] = TYT_SUBJECTS_DETAIL.map((s) => ({
+  name: s.name,
+  topics: s.topics.map((t) => t.title)
+}));
+
+export const AYT_SUBJECTS_DETAIL: CurriculumSubjectDetail[] = SUBJECTS_11_12
+  .filter((s) => s.name !== 'Türkçe' && s.name !== 'Türkçe & Edebiyat')
+  .map((s) => ({
+    name: s.name,
+    topics: s.topics.map((t) => ({ title: t }))
+  }));
+
+export function isHighSchoolGrade(grade: string = ''): boolean {
+  const g = grade.toLowerCase();
+  return (
+    g.includes('9') ||
+    g.includes('10') ||
+    g.includes('11') ||
+    g.includes('12') ||
+    g.includes('mezun') ||
+    g.includes('yks') ||
+    g.includes('lise')
+  );
+}
+
+export function getCurriculumLabelForGrade(grade: string = ''): string {
+  const g = (grade || '').toLowerCase();
+  if (g.includes('9')) return '9. Sınıf';
+  if (g.includes('10')) return '10. Sınıf';
+  if (g.includes('11')) return '11. Sınıf';
+  if (g.includes('12')) return '12. Sınıf';
+  if (g.includes('mezun')) return 'Mezun';
+  if (g.includes('8')) return '8. Sınıf';
+  if (g.includes('7')) return '7. Sınıf';
+  if (g.includes('6')) return '6. Sınıf';
+  if (g.includes('5')) return '5. Sınıf';
+  return grade?.trim() || 'Sınıf';
+}
+
+export function getCurriculumTrackLabel(track: CurriculumTrack, grade: string = ''): string {
+  if (track === 'tyt') return 'TYT';
+  if (track === 'ayt') return 'AYT';
+  return getCurriculumLabelForGrade(grade);
+}
+
+export function getCurriculumSubjectsByTrack(track: CurriculumTrack, grade: string = ''): CurriculumSubjectDetail[] {
+  if (track === 'tyt') return TYT_SUBJECTS_DETAIL;
+  if (track === 'ayt') return AYT_SUBJECTS_DETAIL;
+  return getSubjectsForGrade(grade).map((s) => ({
+    name: s.name,
+    topics: s.topics.map((t) => ({ title: t }))
+  }));
+}
+
 // Exam Countdown Calculations
 export function calculateLgsCountdown(): number {
   const now = new Date();

@@ -33,6 +33,7 @@ import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { StudentTrialAnalysis, AllStudentsTrialOverview } from '../components/StudentTrialAnalysis';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
 import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
+import { TopicPickerModal } from '../components/TopicPickerModal';
 import { getStudentAvatarUrl } from '../lib/avatarUtils';
 import { 
   Users, 
@@ -71,7 +72,9 @@ import {
   FileText,
   CheckSquare,
   ArrowRight,
-  BookMarked
+  BookMarked,
+  Layers,
+  GraduationCap
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -85,7 +88,12 @@ import {
   calculateMaarifExamCountdown,
   getExamCountdownForGrade,
   GradeExamCountdown,
-  Subject
+  Subject,
+  CurriculumTrack,
+  isHighSchoolGrade,
+  getCurriculumLabelForGrade,
+  getCurriculumTrackLabel,
+  getCurriculumSubjectsByTrack
 } from '../lib/curriculum';
 import { getDailyMotivationQuote, getAgeGroupBadge } from '../lib/motivationQuotes';
 
@@ -231,6 +239,8 @@ export function MyStudents() {
   const [replaceExistingTasks, setReplaceExistingTasks] = useState(false);
   const [selectedDay, setSelectedDay] = useState('Pazartesi');
   const [selectedDays, setSelectedDays] = useState<string[]>(['Pazartesi']);
+  const [programTrack, setProgramTrack] = useState<CurriculumTrack>('grade');
+  const [showTopicPickerModal, setShowTopicPickerModal] = useState(false);
   const [newTask, setNewTask] = useState({
     type: 'question' as 'video' | 'question' | 'test' | 'reading' | 'book',
     subject: '',
@@ -239,8 +249,21 @@ export function MyStudents() {
     videoUrl: ''
   });
 
+  const isSelectedStudentHighSchool = isHighSchoolGrade(selectedStudent?.grade || '');
+  const selectedStudentGradeLabel = getCurriculumLabelForGrade(selectedStudent?.grade || '');
+  const activeTrackLabel = isSelectedStudentHighSchool
+    ? getCurriculumTrackLabel(programTrack, selectedStudent?.grade || '')
+    : selectedStudentGradeLabel;
+  const activeProgramSubjects = useMemo<string[]>(() => {
+    if (!selectedStudent) return currentSubjects;
+    if (!isSelectedStudentHighSchool) return currentSubjects;
+    const list = getCurriculumSubjectsByTrack(programTrack, selectedStudent.grade || '').map(s => s.name);
+    return list.length > 0 ? list : currentSubjects;
+  }, [selectedStudent, isSelectedStudentHighSchool, programTrack, currentSubjects]);
+
   useEffect(() => {
     if (selectedStudent) {
+      setProgramTrack('grade');
       setNewTask(prev => ({ ...prev, subject: currentSubjects[0] || 'Türkçe' }));
     }
   }, [selectedStudent]);
@@ -3500,16 +3523,82 @@ export function MyStudents() {
                     </div>
                   </div>
 
+                  {/* Curriculum Track Switcher (9, 10, 11, 12. Sınıf / Mezun) */}
+                  {isSelectedStudentHighSchool && newTask.type !== 'book' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant ml-1 flex items-center gap-1">
+                          <GraduationCap className="w-3.5 h-3.5 text-primary" />
+                          Müfredat / Sınav Seçimi
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowTopicPickerModal(true)}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition-all flex items-center gap-1 shadow-xs cursor-pointer"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>{activeTrackLabel} Konularından Seç (Açılır Pencere)</span>
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { id: 'tyt' as CurriculumTrack, label: 'TYT', sub: 'Temel Yeterlilik', activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm' },
+                          { id: 'ayt' as CurriculumTrack, label: 'AYT', sub: 'Alan Yeterlilik', activeClass: 'bg-violet-600 text-white border-violet-600 shadow-sm' },
+                          { id: 'grade' as CurriculumTrack, label: selectedStudentGradeLabel, sub: 'Kendi Sınıfı', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' }
+                        ].map((trackOpt) => {
+                          const isActive = programTrack === trackOpt.id;
+                          return (
+                            <button
+                              key={trackOpt.id}
+                              type="button"
+                              onClick={() => {
+                                setProgramTrack(trackOpt.id);
+                                const nextSubs = getCurriculumSubjectsByTrack(trackOpt.id, selectedStudent?.grade || '').map(s => s.name);
+                                if (nextSubs.length > 0 && !nextSubs.includes(newTask.subject)) {
+                                  setNewTask(prev => ({ ...prev, subject: nextSubs[0] }));
+                                }
+                              }}
+                              className={`py-2.5 px-2 rounded-2xl border text-center transition-all cursor-pointer ${
+                                isActive
+                                  ? trackOpt.activeClass
+                                  : 'bg-surface-container-low border-transparent text-on-surface-variant hover:bg-surface-container-high'
+                              }`}
+                            >
+                              <div className="text-xs font-black leading-tight">{trackOpt.label}</div>
+                              <div className={`text-[9px] font-bold mt-0.5 ${isActive ? 'text-white/85' : 'text-on-surface-variant/75'}`}>
+                                {trackOpt.sub}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Subject Selection */}
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant ml-1">Ders</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant ml-1">
+                        Ders {isSelectedStudentHighSchool && newTask.type !== 'book' ? `(${activeTrackLabel})` : ''}
+                      </label>
+                      {!isSelectedStudentHighSchool && newTask.type !== 'book' && (
+                        <button
+                          type="button"
+                          onClick={() => setShowTopicPickerModal(true)}
+                          className="px-2.5 py-1 bg-primary/10 hover:bg-primary hover:text-white text-primary rounded-lg text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>Konu Seç (Açılır Pencere)</span>
+                        </button>
+                      )}
+                    </div>
                     <select 
                       value={newTask.subject}
                       onChange={(e) => setNewTask({ ...newTask, subject: e.target.value })}
                       className="w-full px-4 py-3 bg-surface-container-low border border-outline-variant/10 rounded-2xl font-bold text-on-surface outline-none focus:ring-2 focus:ring-primary text-sm"
                     >
-                      {currentSubjects.map(s => <option key={s} value={s}>{s}</option>)}
-                      {newTask.type === 'book' && !currentSubjects.includes('Genel Okuma / Kitap') && (
+                      {activeProgramSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                      {newTask.type === 'book' && !activeProgramSubjects.includes('Genel Okuma / Kitap') && (
                         <option value="Genel Okuma / Kitap">Genel Okuma / Kitap</option>
                       )}
                     </select>
@@ -3695,7 +3784,17 @@ export function MyStudents() {
                   {/* Standard Subject Task Title (Question / Video / Reading) */}
                   {newTask.type !== 'book' && (
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant ml-1">Görev Başlığı / Konu</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant ml-1">Görev Başlığı / Konu</label>
+                        <button
+                          type="button"
+                          onClick={() => setShowTopicPickerModal(true)}
+                          className="text-[10px] font-black text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>Konu Seçiciyi Aç</span>
+                        </button>
+                      </div>
                       <input 
                         type="text" 
                         value={newTask.title}
@@ -4452,6 +4551,28 @@ export function MyStudents() {
             showToast(`"${res.name}" (${res.subject}) seçildi!`);
           }}
           onToast={showToast}
+        />
+      )}
+
+      {/* TYT / AYT / Sınıf Konu Seçici Açılır Penceresi */}
+      {selectedStudent && (
+        <TopicPickerModal
+          isOpen={showTopicPickerModal}
+          onClose={() => setShowTopicPickerModal(false)}
+          studentGrade={selectedStudent.grade}
+          studentName={selectedStudent.name}
+          initialTrack={isSelectedStudentHighSchool ? programTrack : 'grade'}
+          initialSubject={newTask.subject || 'all'}
+          onSelectTopic={({ track, trackLabel, subject, topicTitle }) => {
+            setProgramTrack(track);
+            setNewTask(prev => ({
+              ...prev,
+              subject,
+              title: `${trackLabel} • ${topicTitle}`,
+              amount: prev.amount || (prev.type === 'question' ? '30 Soru' : prev.amount)
+            }));
+            showToast(`${trackLabel} • ${subject}: "${topicTitle}" seçildi!`);
+          }}
         />
       )}
     </div>
