@@ -818,12 +818,20 @@ export const TYT_SUBJECTS_DETAIL: CurriculumSubjectDetail[] = [
         description: 'Dört işlem, sıralama, devirli ondalık sayılar.'
       },
       {
-        title: 'Basit Eşitsizlikler ve Mutlak Değer',
-        description: 'Eşitsizlik özellikleri, mutlak değerli denklemler ve eşitsizlikler.'
+        title: 'Basit Eşitsizlikler',
+        description: 'Eşitsizlik özellikleri, aralık kavramı, eşitsizlik sistemleri, sıralama.'
       },
       {
-        title: 'Üslü ve Köklü Sayılar',
-        description: 'Özellikler, dört işlem, sıralama, denklemler, rasyonel yapma.'
+        title: 'Mutlak Değer',
+        description: 'Mutlak değer özellikleri, mutlak değerli denklemler, mutlak değerli eşitsizlikler.'
+      },
+      {
+        title: 'Üslü Sayılar',
+        description: 'Özellikler, dört işlem, sıralama, üslü denklemler.'
+      },
+      {
+        title: 'Köklü Sayılar',
+        description: 'Özellikler, dört işlem, sıralama, köklü denklemler, paydayı rasyonel yapma.'
       },
       {
         title: 'Çarpanlara Ayırma',

@@ -414,6 +414,124 @@ export async function registerUser({
   return profileData;
 }
 
+// Helper: Turkish-safe lowercase + NFC normalization for username/email matching
+function normalizeLoginText(value: string = ''): string {
+  return value
+    .trim()
+    .replace(/\u0307/g, '')
+    .toLocaleLowerCase('tr-TR')
+    .normalize('NFC');
+}
+
+function foldTurkishAscii(value: string = ''): string {
+  return normalizeLoginText(value)
+    .replace(/ı/g, 'i')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c');
+}
+
+function matchesAccountIdentifier(record: any, rawInput: string): boolean {
+  if (!record || !rawInput) return false;
+  const targetNorm = normalizeLoginText(rawInput);
+  const targetFold = foldTurkishAscii(rawInput);
+  if (!targetNorm) return false;
+
+  const username = (record.username || '').toString().trim();
+  const email = (record.email || '').toString().trim();
+  const emailLocal = email.includes('@') ? email.split('@')[0] : '';
+
+  const candidates = [username, email, emailLocal].filter(Boolean);
+  return candidates.some((candidate) => {
+    const cNorm = normalizeLoginText(candidate);
+    if (cNorm === targetNorm) return true;
+    return foldTurkishAscii(candidate) === targetFold;
+  });
+}
+
+function isAdminIdentifier(rawInput: string): boolean {
+  const folded = foldTurkishAscii(rawInput);
+  return (
+    folded === 'koksal' ||
+    folded === 'admin' ||
+    folded === 'admin@okul.com'
+  );
+}
+
+async function verifyAccountPassword(
+  record: any,
+  cleanInput: string,
+  cleanPass: string,
+  roleLabel: string
+): Promise<void> {
+  const storedPass = (record?.password || '').toString().trim();
+
+  // Accounts created via Firebase Auth store '***' in Firestore
+  if (!storedPass || storedPass === '***') {
+    const authEmail = (record?.email || '').toString().trim() || (cleanInput.includes('@') ? cleanInput : '');
+    if (authEmail) {
+      try {
+        await signInWithEmailAndPassword(auth, authEmail, cleanPass);
+        return;
+      } catch {
+        throw new Error(`Hatalı şifre. Lütfen ${roleLabel.toLowerCase()} şifrenizi kontrol ediniz.`);
+      }
+    }
+    throw new Error(`Bu ${roleLabel.toLowerCase()} hesabı için şifre tanımlanmamış. Lütfen öğretmeniniz veya yöneticiniz ile iletişime geçiniz.`);
+  }
+
+  if (storedPass !== cleanPass) {
+    throw new Error(`Hatalı şifre. Lütfen ${roleLabel.toLowerCase()} şifrenizi kontrol ediniz.`);
+  }
+}
+
+async function findAccountInFirestore(
+  primaryCollection: 'students' | 'teachers',
+  expectedRole: 'student' | 'teacher',
+  cleanInput: string
+): Promise<{ data: any; docId: string } | null> {
+  // 1. Primary role collection (students / teachers)
+  try {
+    const snap = await getDocs(collection(db, primaryCollection));
+    const foundDoc = snap.docs.find((d) => matchesAccountIdentifier(d.data(), cleanInput));
+    if (foundDoc) {
+      return { data: foundDoc.data(), docId: foundDoc.id };
+    }
+  } catch (err) {
+    console.warn(`Firestore ${primaryCollection} check error:`, err);
+  }
+
+  // 2. Fallback to 'users' collection for accounts saved there
+  try {
+    const usersSnap = await getDocs(collection(db, 'users'));
+    const foundUserDoc = usersSnap.docs.find((d) => {
+      const data = d.data();
+      const role = (data.role || '').toString().toLowerCase();
+      return role === expectedRole && matchesAccountIdentifier(data, cleanInput);
+    });
+    if (foundUserDoc) {
+      return { data: foundUserDoc.data(), docId: foundUserDoc.id };
+    }
+  } catch (err) {
+    console.warn('Firestore users fallback check error:', err);
+  }
+
+  // 3. Fallback to localStorage cache
+  try {
+    const localList = JSON.parse(localStorage.getItem(primaryCollection) || '[]');
+    const localMatch = localList.find((item: any) => matchesAccountIdentifier(item, cleanInput));
+    if (localMatch) {
+      return { data: localMatch, docId: localMatch.id };
+    }
+  } catch {
+    // ignore storage parse issues
+  }
+
+  return null;
+}
+
 // 3. Secure Role-Specific Login with Strict Password Verification & Exact Credential Matching
 export async function authenticateUser(
   usernameOrEmail: string, 
@@ -421,7 +539,6 @@ export async function authenticateUser(
   selectedRole: 'student' | 'teacher' | 'admin' = 'student'
 ) {
   const cleanInput = (usernameOrEmail || '').trim();
-  const cleanLower = cleanInput.toLowerCase();
   const cleanPass = (passwordInput || '').trim();
 
   if (!cleanInput || !cleanPass) {
@@ -432,15 +549,20 @@ export async function authenticateUser(
   // CASE 1: YÖNETİCİ GİRİŞİ (Admin Portal)
   // ==========================================
   if (selectedRole === 'admin') {
-    const isAdminUser = (
-      cleanLower === 'köksal' || 
-      cleanLower === 'koksal' || 
-      cleanLower === 'admin' || 
-      cleanLower === 'admin@okul.com'
-    );
-
-    if (!isAdminUser) {
-      throw new Error('Girdiğiniz kullanıcı adı/e-posta veya şifre Yönetici Girişi bölümü ile uyuşmamaktadır.');
+    if (!isAdminIdentifier(cleanInput)) {
+      const asTeacher = await findAccountInFirestore('teachers', 'teacher', cleanInput);
+      if (asTeacher) {
+        const err = new Error('Bu kullanıcı adı bir Öğretmen hesabına ait. Lütfen "Öğretmen Girişi" sekmesini seçiniz.');
+        (err as any).suggestedRole = 'teacher';
+        throw err;
+      }
+      const asStudent = await findAccountInFirestore('students', 'student', cleanInput);
+      if (asStudent) {
+        const err = new Error('Bu kullanıcı adı bir Öğrenci hesabına ait. Lütfen "Öğrenci Girişi" sekmesini seçiniz.');
+        (err as any).suggestedRole = 'student';
+        throw err;
+      }
+      throw new Error('Girdiğiniz kullanıcı adı/e-posta Yönetici Girişi bölümü ile uyuşmamaktadır.');
     }
 
     const isAdminPass = (
@@ -468,43 +590,17 @@ export async function authenticateUser(
   // CASE 2: ÖĞRETMEN GİRİŞİ (Teacher Portal)
   // ==========================================
   if (selectedRole === 'teacher') {
-    let foundTeacher: any = null;
-    let teacherDocId: string = '';
+    let found = await findAccountInFirestore('teachers', 'teacher', cleanInput);
 
-    try {
-      const teachersSnap = await getDocs(collection(db, 'teachers'));
-      const doc = teachersSnap.docs.find(d => {
-        const data = d.data();
-        const u = (data.username || '').trim().toLowerCase();
-        const e = (data.email || '').trim().toLowerCase();
-        return u === cleanLower || e === cleanLower;
-      });
-      if (doc) {
-        foundTeacher = doc.data();
-        teacherDocId = doc.id;
-      }
-    } catch (err) {
-      console.warn('Firestore teachers check error:', err);
+    // Ensure initial seeding finished on fresh database before declaring not found
+    if (!found && !localStorage.getItem('firestore_seeded')) {
+      await seedFirestoreIfEmpty();
+      found = await findAccountInFirestore('teachers', 'teacher', cleanInput);
     }
 
-    if (!foundTeacher) {
-      const savedTeachers = JSON.parse(localStorage.getItem('teachers') || '[]');
-      const local = savedTeachers.find((t: any) => {
-        const u = (t.username || '').trim().toLowerCase();
-        const e = (t.email || '').trim().toLowerCase();
-        return u === cleanLower || e === cleanLower;
-      });
-      if (local) {
-        foundTeacher = local;
-        teacherDocId = local.id;
-      }
-    }
-
-    if (foundTeacher) {
-      const storedPass = (foundTeacher.password || '').trim();
-      if (storedPass !== cleanPass) {
-        throw new Error('Hatalı şifre. Lütfen öğretmen şifrenizi kontrol ediniz.');
-      }
+    if (found) {
+      const { data: foundTeacher, docId: teacherDocId } = found;
+      await verifyAccountPassword(foundTeacher, cleanInput, cleanPass, 'Öğretmen');
 
       localStorage.setItem('userRole', 'teacher');
       localStorage.setItem('currentUserId', teacherDocId || foundTeacher.id);
@@ -514,50 +610,37 @@ export async function authenticateUser(
       return { role: 'teacher', name: foundTeacher.name, id: teacherDocId || foundTeacher.id };
     }
 
-    throw new Error('Girdiğiniz kullanıcı adı/e-posta veya şifre Öğretmen Girişi bölümü ile uyuşmamaktadır.');
+    if (isAdminIdentifier(cleanInput)) {
+      const err = new Error('Bu kullanıcı adı Yönetici hesabına ait. Lütfen "Yönetici Girişi" sekmesini seçiniz.');
+      (err as any).suggestedRole = 'admin';
+      throw err;
+    }
+
+    const asStudent = await findAccountInFirestore('students', 'student', cleanInput);
+    if (asStudent) {
+      const err = new Error('Bu kullanıcı adı bir Öğrenci hesabına ait. Lütfen "Öğrenci Girişi" sekmesini seçiniz.');
+      (err as any).suggestedRole = 'student';
+      throw err;
+    }
+
+    throw new Error('Girdiğiniz kullanıcı adı/e-posta Öğretmen Girişi bölümünde bulunamadı.');
   }
 
   // ==========================================
   // CASE 3: ÖĞRENCİ GİRİŞİ (Student Portal)
   // ==========================================
   if (selectedRole === 'student') {
-    let foundStudent: any = null;
-    let studentDocId: string = '';
+    let found = await findAccountInFirestore('students', 'student', cleanInput);
 
-    try {
-      const studentsSnap = await getDocs(collection(db, 'students'));
-      const doc = studentsSnap.docs.find(d => {
-        const data = d.data();
-        const u = (data.username || '').trim().toLowerCase();
-        const e = (data.email || '').trim().toLowerCase();
-        return u === cleanLower || e === cleanLower;
-      });
-      if (doc) {
-        foundStudent = doc.data();
-        studentDocId = doc.id;
-      }
-    } catch (err) {
-      console.warn('Firestore students check error:', err);
+    // Ensure initial seeding finished on fresh database before declaring not found
+    if (!found && !localStorage.getItem('firestore_seeded')) {
+      await seedFirestoreIfEmpty();
+      found = await findAccountInFirestore('students', 'student', cleanInput);
     }
 
-    if (!foundStudent) {
-      const savedStudents = JSON.parse(localStorage.getItem('students') || '[]');
-      const local = savedStudents.find((s: any) => {
-        const u = (s.username || '').trim().toLowerCase();
-        const e = (s.email || '').trim().toLowerCase();
-        return u === cleanLower || e === cleanLower;
-      });
-      if (local) {
-        foundStudent = local;
-        studentDocId = local.id;
-      }
-    }
-
-    if (foundStudent) {
-      const storedPass = (foundStudent.password || '').trim();
-      if (storedPass !== cleanPass) {
-        throw new Error('Hatalı şifre. Lütfen öğrenci şifrenizi kontrol ediniz.');
-      }
+    if (found) {
+      const { data: foundStudent, docId: studentDocId } = found;
+      await verifyAccountPassword(foundStudent, cleanInput, cleanPass, 'Öğrenci');
 
       localStorage.setItem('userRole', 'student');
       localStorage.setItem('currentUserId', studentDocId || foundStudent.id);
@@ -568,7 +651,20 @@ export async function authenticateUser(
       return { role: 'student', name: foundStudent.name, id: studentDocId || foundStudent.id };
     }
 
-    throw new Error('Girdiğiniz kullanıcı adı/e-posta veya şifre Öğrenci Girişi bölümü ile uyuşmamaktadır.');
+    if (isAdminIdentifier(cleanInput)) {
+      const err = new Error('Bu kullanıcı adı Yönetici hesabına ait. Lütfen "Yönetici Girişi" sekmesini seçiniz.');
+      (err as any).suggestedRole = 'admin';
+      throw err;
+    }
+
+    const asTeacher = await findAccountInFirestore('teachers', 'teacher', cleanInput);
+    if (asTeacher) {
+      const err = new Error('Bu kullanıcı adı bir Öğretmen hesabına ait. Lütfen "Öğretmen Girişi" sekmesini seçiniz.');
+      (err as any).suggestedRole = 'teacher';
+      throw err;
+    }
+
+    throw new Error('Girdiğiniz kullanıcı adı/e-posta Öğrenci Girişi bölümünde bulunamadı. Kullanıcı adınızı ve seçili giriş sekmesini kontrol ediniz.');
   }
 
   throw new Error('Girdiğiniz bilgiler seçili giriş bölümü ile uyuşmamaktadır.');

@@ -36,13 +36,17 @@ export function AddStudent() {
     const finalTeacherId = userRole === 'teacher' ? currentUserId : formData.teacherId;
     const finalAvatar = selectedAvatar || getStudentAvatarUrl('', formData.username, formData.name);
 
+    const cleanName = formData.name.trim();
+    const cleanUsername = formData.username.trim();
+    const cleanPassword = formData.password.trim();
+
     const newStudent = {
       id: Math.random().toString(36).substr(2, 9),
-      name: formData.name,
+      name: cleanName,
       grade: formData.grade || '12. Sınıf',
-      username: formData.username,
-      password: formData.password || 'Ogrenci.2026!',
-      email: `${formData.username}@okul.com`,
+      username: cleanUsername,
+      password: cleanPassword || 'Ogrenci.2026!',
+      email: `${cleanUsername}@okul.com`,
       teacherId: finalTeacherId,
       lastTrialScore: 0,
       avatar: finalAvatar,

@@ -11,6 +11,7 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [suggestedRole, setSuggestedRole] = useState<'student' | 'teacher' | 'admin' | null>(null);
   const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -114,6 +115,7 @@ export function Login() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSuggestedRole(null);
     setSuccessMsg('');
     const cleanUsername = username.trim();
     const cleanPassword = password.trim();
@@ -142,8 +144,11 @@ export function Login() {
         else navigate('/');
       }, 400);
     } catch (err: any) {
-      console.error('Giriş hatası:', err);
       const safeError = extractErrorMessage(err, 'Geçersiz kullanıcı adı/e-posta veya şifre.');
+      if (err?.suggestedRole && ['student', 'teacher', 'admin'].includes(err.suggestedRole)) {
+        setSuggestedRole(err.suggestedRole);
+      }
+      console.warn('Giriş doğrulanamadı:', safeError);
       setError(safeError);
     } finally {
       setLoading(false);
@@ -206,9 +211,28 @@ export function Login() {
           )}
 
           {error && (
-            <div className="mb-6 p-4 bg-red-50 text-red-600 border border-red-200 rounded-2xl text-xs font-bold flex items-center gap-3">
-              <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-              <span>{error}</span>
+            <div className="mb-6 p-4 bg-red-50 text-red-700 border border-red-200 rounded-2xl text-xs font-bold flex flex-col gap-2.5">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="w-5 h-5 flex-shrink-0 text-red-600" />
+                <span>{error}</span>
+              </div>
+              {suggestedRole && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRole(suggestedRole);
+                    setError('');
+                    setSuggestedRole(null);
+                  }}
+                  className="self-start ml-8 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold transition-colors cursor-pointer"
+                >
+                  {suggestedRole === 'teacher'
+                    ? 'Öğretmen Girişi Sekmesine Geç'
+                    : suggestedRole === 'admin'
+                    ? 'Yönetici Girişi Sekmesine Geç'
+                    : 'Öğrenci Girişi Sekmesine Geç'}
+                </button>
+              )}
             </div>
           )}
 
@@ -241,6 +265,7 @@ export function Login() {
                   setUsername('');
                   setPassword('');
                   setError('');
+                  setSuggestedRole(null);
                   setSuccessMsg('');
                 }}
                 className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${role === 'student' ? 'bg-white text-primary shadow-sm font-extrabold' : 'text-on-surface-variant hover:text-on-surface'}`}
@@ -254,6 +279,7 @@ export function Login() {
                   setUsername('');
                   setPassword('');
                   setError('');
+                  setSuggestedRole(null);
                   setSuccessMsg('');
                 }}
                 className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${role === 'teacher' ? 'bg-white text-primary shadow-sm font-extrabold' : 'text-on-surface-variant hover:text-on-surface'}`}
@@ -267,6 +293,7 @@ export function Login() {
                   setUsername('');
                   setPassword('');
                   setError('');
+                  setSuggestedRole(null);
                   setSuccessMsg('');
                 }}
                 className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${role === 'admin' ? 'bg-white text-primary shadow-sm font-extrabold' : 'text-on-surface-variant hover:text-on-surface'}`}
