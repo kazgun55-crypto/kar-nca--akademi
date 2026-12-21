@@ -816,46 +816,16 @@ export function AssignmentFlow() {
                     </select>
                   </div>
 
-                  {/* Müfredat / Konu Seçici (Weekly Sidebar) */}
+                  {/* Konu Seçici Açılır Pencere (Weekly Sidebar) */}
                   {newTaskType !== 'book' && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant ml-1 flex items-center gap-1">
-                          <GraduationCap className="w-3.5 h-3.5 text-primary" />
-                          Müfredat / Konu
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => setShowTopicPickerModal(true)}
-                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
-                        >
-                          <Layers className="w-3 h-3" />
-                          <span>{activeTrackLabel} Konu Seç</span>
-                        </button>
-                      </div>
-                      {showCurriculumTrackPicker && (
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            { id: 'tyt' as CurriculumTrack, label: 'TYT', activeClass: 'bg-indigo-600 text-white border-indigo-600' },
-                            { id: 'ayt' as CurriculumTrack, label: 'AYT', activeClass: 'bg-violet-600 text-white border-violet-600' },
-                            { id: 'grade' as CurriculumTrack, label: targetGradeLabel, activeClass: 'bg-emerald-600 text-white border-emerald-600' }
-                          ].map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setProgramTrack(opt.id)}
-                              className={`py-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
-                                programTrack === opt.id
-                                  ? opt.activeClass
-                                  : 'bg-surface-container-high border-transparent text-on-surface-variant hover:text-on-surface'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowTopicPickerModal(true)}
+                      className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    >
+                      <Layers className="w-4 h-4" />
+                      <span>Konu Seç (Açılır Pencere)</span>
+                    </button>
                   )}
 
                   <div className="space-y-2">
@@ -1205,46 +1175,16 @@ export function AssignmentFlow() {
                     </div>
                   </div>
 
-                  {/* Müfredat / Konu Seçici (Daily Sidebar) */}
+                  {/* Konu Seçici Açılır Pencere (Daily Sidebar) */}
                   {newTaskType !== 'book' && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-xs font-bold uppercase tracking-widest text-on-surface-variant ml-1 flex items-center gap-1">
-                          <GraduationCap className="w-3.5 h-3.5 text-primary" />
-                          Müfredat / Konu
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => setShowTopicPickerModal(true)}
-                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
-                        >
-                          <Layers className="w-3 h-3" />
-                          <span>{activeTrackLabel} Konu Seç</span>
-                        </button>
-                      </div>
-                      {showCurriculumTrackPicker && (
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            { id: 'tyt' as CurriculumTrack, label: 'TYT', activeClass: 'bg-indigo-600 text-white border-indigo-600' },
-                            { id: 'ayt' as CurriculumTrack, label: 'AYT', activeClass: 'bg-violet-600 text-white border-violet-600' },
-                            { id: 'grade' as CurriculumTrack, label: targetGradeLabel, activeClass: 'bg-emerald-600 text-white border-emerald-600' }
-                          ].map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setProgramTrack(opt.id)}
-                              className={`py-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
-                                programTrack === opt.id
-                                  ? opt.activeClass
-                                  : 'bg-surface-container-high border-transparent text-on-surface-variant hover:text-on-surface'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowTopicPickerModal(true)}
+                      className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    >
+                      <Layers className="w-4 h-4" />
+                      <span>Konu Seç (Açılır Pencere)</span>
+                    </button>
                   )}
 
                   {/* Task Title & Presets */}
@@ -1266,24 +1206,7 @@ export function AssignmentFlow() {
                       className="w-full px-4 py-3 bg-surface-container-high border-none rounded-2xl focus:ring-2 focus:ring-primary focus:bg-surface-container-lowest transition-all font-bold text-on-surface outline-none text-sm"
                     />
 
-                    {/* Quick shortcuts for Title */}
-                    {newTaskType === 'question' && (
-                      <div className="flex flex-wrap gap-1 pt-1">
-                        {['Paragraf Soru Çözümü', 'Problem Soru Çözümü', 'Geometri Soru Çözümü'].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => {
-                              setNewTaskTitle(preset);
-                              if (!newTaskAmount) setNewTaskAmount('30 soru');
-                            }}
-                            className="px-2 py-0.5 bg-primary/10 text-primary text-[10px] font-bold rounded-md hover:bg-primary/20 transition-all"
-                          >
-                            + {preset}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {/* Quick shortcuts for Book Title */}
 
                     {newTaskType === 'book' && (
                       <div className="flex flex-wrap gap-1 pt-1">

@@ -3635,69 +3635,17 @@ export function MyStudents() {
                     </div>
                   </div>
 
-                  {/* Curriculum Track Switcher (9, 10, 11, 12. Sınıf / Mezun) */}
-                  {isSelectedStudentHighSchool && newTask.type !== 'book' && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant ml-1 flex items-center gap-1">
-                          <GraduationCap className="w-3.5 h-3.5 text-primary" />
-                          Müfredat / Sınav Seçimi
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => setShowTopicPickerModal(true)}
-                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition-all flex items-center gap-1 shadow-xs cursor-pointer"
-                        >
-                          <Layers className="w-3 h-3" />
-                          <span>{activeTrackLabel} Konularından Seç (Açılır Pencere)</span>
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        {[
-                          { id: 'tyt' as CurriculumTrack, label: 'TYT', sub: 'Temel Yeterlilik', activeClass: 'bg-indigo-600 text-white border-indigo-600 shadow-sm' },
-                          { id: 'ayt' as CurriculumTrack, label: 'AYT', sub: 'Alan Yeterlilik', activeClass: 'bg-violet-600 text-white border-violet-600 shadow-sm' },
-                          { id: 'grade' as CurriculumTrack, label: selectedStudentGradeLabel, sub: 'Kendi Sınıfı', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' }
-                        ].map((trackOpt) => {
-                          const isActive = programTrack === trackOpt.id;
-                          return (
-                            <button
-                              key={trackOpt.id}
-                              type="button"
-                              onClick={() => {
-                                setProgramTrack(trackOpt.id);
-                                const nextSubs = getCurriculumSubjectsByTrack(trackOpt.id, selectedStudent?.grade || '').map(s => s.name);
-                                if (nextSubs.length > 0 && !nextSubs.includes(newTask.subject)) {
-                                  setNewTask(prev => ({ ...prev, subject: nextSubs[0] }));
-                                }
-                              }}
-                              className={`py-2.5 px-2 rounded-2xl border text-center transition-all cursor-pointer ${
-                                isActive
-                                  ? trackOpt.activeClass
-                                  : 'bg-surface-container-low border-transparent text-on-surface-variant hover:bg-surface-container-high'
-                              }`}
-                            >
-                              <div className="text-xs font-black leading-tight">{trackOpt.label}</div>
-                              <div className={`text-[9px] font-bold mt-0.5 ${isActive ? 'text-white/85' : 'text-on-surface-variant/75'}`}>
-                                {trackOpt.sub}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
                   {/* Subject Selection */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant ml-1">
-                        Ders {isSelectedStudentHighSchool && newTask.type !== 'book' ? `(${activeTrackLabel})` : ''}
+                        Ders
                       </label>
-                      {!isSelectedStudentHighSchool && newTask.type !== 'book' && (
+                      {newTask.type !== 'book' && (
                         <button
                           type="button"
                           onClick={() => setShowTopicPickerModal(true)}
-                          className="px-2.5 py-1 bg-primary/10 hover:bg-primary hover:text-white text-primary rounded-lg text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition-all flex items-center gap-1 shadow-xs cursor-pointer"
                         >
                           <Layers className="w-3 h-3" />
                           <span>Konu Seç (Açılır Pencere)</span>
@@ -3915,34 +3863,6 @@ export function MyStudents() {
                         className="w-full px-4 py-3 bg-surface-container-low border border-outline-variant/10 rounded-2xl font-bold text-on-surface outline-none focus:ring-2 focus:ring-primary text-sm"
                       />
 
-                      {newTask.type === 'question' && (
-                        <div className="space-y-1.5 pt-1">
-                          <span className="text-[10px] font-bold text-on-surface-variant">Sık Kullanılan Rutinler:</span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {[
-                              { title: 'Paragraf Soru Çözümü', amount: '30 Soru' },
-                              { title: 'Problem Soru Çözümü', amount: '20 Soru' },
-                              { title: 'Geometri Rutin Test', amount: '15 Soru' },
-                              { title: 'Branş Denemesi', amount: '1 Deneme' }
-                            ].map((preset) => (
-                              <button
-                                key={preset.title}
-                                type="button"
-                                onClick={() => setNewTask({ 
-                                  ...newTask, 
-                                  title: preset.title,
-                                  amount: preset.amount,
-                                  subject: preset.title.includes('Paragraf') ? 'Türkçe' : newTask.subject
-                                })}
-                                className="px-2.5 py-1 bg-primary/5 hover:bg-primary/15 text-primary border border-primary/20 rounded-lg text-[10px] font-bold transition-all"
-                              >
-                                {preset.title} ({preset.amount})
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
                       {newTask.type === 'test' && (
                         <div className="space-y-1.5 pt-1">
                           <span className="text-[10px] font-bold text-on-surface-variant">Sık Kullanılan Test Şablonları:</span>
@@ -3971,30 +3891,6 @@ export function MyStudents() {
                         </div>
                       )}
 
-                      {(() => {
-                        const topics = studentSubjectObjects.find(s => s.name === newTask.subject)?.topics || [];
-                        if (topics.length === 0) return null;
-                        return (
-                          <div className="space-y-1.5 pt-1">
-                            <span className="text-[10px] font-bold text-on-surface-variant flex items-center gap-1">
-                              <Sparkles className="w-3 h-3 text-amber-500" />
-                              Müfredat Konuları (Tıklayarak Seçin):
-                            </span>
-                            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
-                              {topics.map((topic) => (
-                                <button
-                                  key={topic}
-                                  type="button"
-                                  onClick={() => setNewTask({ ...newTask, title: topic })}
-                                  className="px-2 py-1 bg-surface-container-high hover:bg-primary/10 hover:text-primary rounded-lg text-[10px] font-bold text-on-surface transition-all"
-                                >
-                                  {topic}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })()}
                     </div>
                   )}
 
