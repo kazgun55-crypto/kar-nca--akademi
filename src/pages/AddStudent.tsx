@@ -185,6 +185,10 @@ export function AddStudent() {
                     >
                       <option value="">Sınıf Seçiniz</option>
                       <optgroup label="Ortaokul / LGS">
+                        <option value="7. Sınıf">7. Sınıf (Ortaokul)</option>
+                        <option value="7-A">7-A Sınıfı</option>
+                        <option value="7-B">7-B Sınıfı</option>
+                        <option value="7-C">7-C Sınıfı</option>
                         <option value="8. Sınıf">8. Sınıf (LGS Hazırlık)</option>
                         <option value="8-A">8-A Sınıfı (LGS)</option>
                         <option value="8-B">8-B Sınıfı (LGS)</option>
@@ -209,6 +213,12 @@ export function AddStudent() {
                       </optgroup>
                     </select>
                   </div>
+                  {formData.grade.includes('7') && (
+                    <p className="text-[11px] font-bold text-emerald-700 flex items-center gap-1.5 mt-1 ml-1">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      7. Sınıf MEB ortaokul müfredatı otomatik tanımlanacaktır.
+                    </p>
+                  )}
                   {(formData.grade.includes('9') || formData.grade.includes('10')) && (
                     <p className="text-[11px] font-bold text-amber-600 flex items-center gap-1.5 mt-1 ml-1">
                       <Sparkles className="w-3.5 h-3.5" />

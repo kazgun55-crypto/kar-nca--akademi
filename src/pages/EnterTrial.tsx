@@ -18,6 +18,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Subject, 
+  SUBJECTS_7,
   SUBJECTS_8, 
   SUBJECTS_9_MAARIF, 
   SUBJECTS_10_MAARIF, 
@@ -53,7 +54,7 @@ function SubjectCard({
 }: any) {
   const c = Number(trialResults[subject.name]?.correct) || 0;
   const inc = Number(trialResults[subject.name]?.incorrect) || 0;
-  const gradeStr = activeGradeCategory === '8' ? '8. Sınıf' : 'YKS';
+  const gradeStr = activeGradeCategory === '7' ? '7. Sınıf' : activeGradeCategory === '8' ? '8. Sınıf' : 'YKS';
   const subjectNet = calculateNetScore(c, inc, gradeStr);
 
   return (
@@ -217,9 +218,11 @@ export function EnterTrial() {
   const rawGrade = localStorage.getItem('currentUserGrade') || '9. Sınıf';
   const initialCategory = getGradeCategory(rawGrade);
 
-  const [activeGradeCategory, setActiveGradeCategory] = useState<'8' | '9' | '10' | 'yks'>(initialCategory);
+  const [activeGradeCategory, setActiveGradeCategory] = useState<'7' | '8' | '9' | '10' | 'yks'>(initialCategory);
 
-  const subjects = activeGradeCategory === '8'
+  const subjects = activeGradeCategory === '7'
+    ? SUBJECTS_7
+    : activeGradeCategory === '8'
     ? SUBJECTS_8
     : activeGradeCategory === '9'
     ? SUBJECTS_9_MAARIF
@@ -302,7 +305,7 @@ export function EnterTrial() {
 
   const calculateTotalNet = () => {
     let total = 0;
-    const penalty = activeGradeCategory === '8' ? 3 : 4;
+    const penalty = (activeGradeCategory === '7' || activeGradeCategory === '8') ? 3 : 4;
     Object.values(trialResults).forEach((r) => {
       const res = r as { correct: number; incorrect: number };
       const c = Number(res.correct) || 0;
@@ -318,7 +321,9 @@ export function EnterTrial() {
     const studentId = queryStudentId || localStorage.getItem('currentUserId') || '1';
     if (!studentId) return;
 
-    const gradeLabel = activeGradeCategory === '8'
+    const gradeLabel = activeGradeCategory === '7'
+      ? '7. Sınıf (Ortaokul)'
+      : activeGradeCategory === '8'
       ? '8. Sınıf (LGS)'
       : activeGradeCategory === '9'
       ? '9. Sınıf (Maarif Modeli)'
@@ -409,6 +414,19 @@ export function EnterTrial() {
 
       {/* Sınıf / Seviye Seçim Çubuğu */}
       <div className="bg-surface-container-low p-2 rounded-2xl border border-outline-variant/10 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveGradeCategory('7')}
+          className={`flex-1 min-w-[120px] py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 ${
+            activeGradeCategory === '7'
+              ? 'bg-primary text-white shadow-md'
+              : 'bg-surface-container-lowest text-on-surface-variant hover:text-on-surface'
+          }`}
+        >
+          <GraduationCap className="w-4 h-4" />
+          7. Sınıf
+        </button>
+
         <button
           type="button"
           onClick={() => setActiveGradeCategory('8')}

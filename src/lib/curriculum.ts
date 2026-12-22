@@ -3,6 +3,93 @@ export interface Subject {
   topics: string[];
 }
 
+// 7. Sınıf MEB Ortaokul Müfredatı
+export const SUBJECTS_7: Subject[] = [
+  {
+    name: 'Matematik',
+    topics: [
+      'Tam Sayılarla İşlemler',
+      'Rasyonel Sayılar',
+      'Rasyonel Sayılarla İşlemler',
+      'Cebirsel İfadeler',
+      'Eşitlik ve Denklem',
+      'Oran ve Orantı',
+      'Yüzdeler',
+      'Doğrular ve Açılar',
+      'Çokgenler',
+      'Çember ve Daire',
+      'Veri Analizi',
+      'Cisimlerin Farklı Yönlerden Görünümleri'
+    ]
+  },
+  {
+    name: 'Türkçe',
+    topics: [
+      'Sözcükte Anlam',
+      'Cümlede Anlam',
+      'Paragrafta Anlam ve Yapı',
+      'Fiiller (İş-Oluş-Durum, Kip ve Kişi)',
+      'Fiillerde Anlam (Zaman) Kayması',
+      'Ek Fiil (Ek Eylem)',
+      'Zarflar (Belirteçler)',
+      'Söz Sanatları ve Metin Türleri',
+      'Yazım Kuralları',
+      'Noktalama İşaretleri',
+      'Anlatım Bozuklukları (Anlama Dayalı)',
+      'Sözel Mantık ve Muhakeme'
+    ]
+  },
+  {
+    name: 'Fen Bilimleri',
+    topics: [
+      'Güneş Sistemi ve Ötesi',
+      'Hücre ve Bölünmeler (Mitoz ve Mayoz)',
+      'Kuvvet ve Enerji',
+      'Saf Madde ve Karışımlar',
+      'Işığın Madde ile Etkileşimi',
+      'Canlılarda Üreme, Büyüme ve Gelişme',
+      'Elektrik Devreleri'
+    ]
+  },
+  {
+    name: 'Sosyal Bilgiler',
+    topics: [
+      'Birey ve Toplum (İletişim ve İnsan İlişkileri)',
+      'Kültür ve Miras (Türk Tarihinde Yolculuk)',
+      'İnsanlar, Yerler ve Çevreler (Ülkemizde Nüfus)',
+      'Bilim, Teknoloji ve Toplum (Zaman İçinde Bilim)',
+      'Üretim, Dağıtım ve Tüketim (Ekonomi ve Sosyal Hayat)',
+      'Etkin Vatandaşlık (Yaşayan Demokrasi)',
+      'Küresel Bağlantılar (Ülkeler Arası Köprüler)'
+    ]
+  },
+  {
+    name: 'Din Kültürü ve Ahlak Bilgisi',
+    topics: [
+      'Melek ve Ahiret İnancı',
+      'Hac ve Kurban',
+      'Ahlaki Davranışlar',
+      'Allah\'ın Kulu ve Elçisi: Hz. Muhammed',
+      'İslam Düşüncesinde Yorumlar'
+    ]
+  },
+  {
+    name: 'İngilizce',
+    topics: [
+      'Unit 1: Appearance and Personality',
+      'Unit 2: Sports',
+      'Unit 3: Biographies',
+      'Unit 4: Wild Animals',
+      'Unit 5: Television',
+      'Unit 6: Celebrations',
+      'Unit 7: Dreams',
+      'Unit 8: Public Buildings',
+      'Unit 9: Environment',
+      'Unit 10: Planets'
+    ]
+  }
+];
+
 // 8. Sınıf LGS Müfredatı
 export const SUBJECTS_8: Subject[] = [
   { 
@@ -710,6 +797,9 @@ export const SUBJECTS_11_12: Subject[] = [
 
 export function getSubjectsForGrade(grade: string = ''): Subject[] {
   const g = grade.toLowerCase();
+  if (g.includes('7')) {
+    return SUBJECTS_7;
+  }
   if (g.includes('8')) {
     return SUBJECTS_8;
   }
@@ -723,8 +813,9 @@ export function getSubjectsForGrade(grade: string = ''): Subject[] {
   return SUBJECTS_11_12;
 }
 
-export function getGradeCategory(grade: string = ''): '8' | '9' | '10' | 'yks' {
+export function getGradeCategory(grade: string = ''): '7' | '8' | '9' | '10' | 'yks' {
   const g = grade.toLowerCase();
+  if (g.includes('7')) return '7';
   if (g.includes('8')) return '8';
   if (g.includes('9')) return '9';
   if (g.includes('10')) return '10';

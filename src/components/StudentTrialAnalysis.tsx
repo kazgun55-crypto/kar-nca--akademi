@@ -183,7 +183,7 @@ export function StudentTrialAnalysis({
   };
 
   const gradeCategory = getGradeCategory(student.grade);
-  const penalty = gradeCategory === '8' ? 3 : 4; // 3 wrong = 1 correct for LGS, 4 for YKS
+  const penalty = (gradeCategory === '7' || gradeCategory === '8') ? 3 : 4; // 3 wrong = 1 correct for 7th/8th grade, 4 for high school/YKS
   const availableSubjects = useMemo(() => getSubjectsForGrade(student.grade), [student.grade]);
 
   // Load trials on mount and when student changes

@@ -66,6 +66,9 @@ export interface StudentPerformanceData {
 export function getNormalizedAcademicGroup(gradeStr: string = ''): string {
   const clean = String(gradeStr || '').trim().toLowerCase();
 
+  if (clean.includes('7')) {
+    return '7. Sınıf (Ortaokul)';
+  }
   if (clean.includes('8') || clean.includes('lgs')) {
     return '8. Sınıf (LGS)';
   }

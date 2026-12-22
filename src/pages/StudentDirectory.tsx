@@ -319,11 +319,34 @@ export function StudentDirectory() {
                     <label className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Sınıf</label>
                     <input 
                       type="text"
+                      list="student-grade-options"
                       required
                       value={editingStudent.grade}
                       onChange={(e) => setEditingStudent({ ...editingStudent, grade: e.target.value })}
                       className="w-full px-4 py-3 bg-surface-container-high rounded-2xl font-medium text-on-surface outline-none focus:ring-2 focus:ring-primary"
                     />
+                    <datalist id="student-grade-options">
+                      <option value="7. Sınıf" />
+                      <option value="7-A" />
+                      <option value="7-B" />
+                      <option value="7-C" />
+                      <option value="8. Sınıf" />
+                      <option value="8-A" />
+                      <option value="8-B" />
+                      <option value="9. Sınıf" />
+                      <option value="9-A" />
+                      <option value="9-B" />
+                      <option value="10. Sınıf" />
+                      <option value="10-A" />
+                      <option value="10-B" />
+                      <option value="11. Sınıf" />
+                      <option value="11-A" />
+                      <option value="11-B" />
+                      <option value="12. Sınıf" />
+                      <option value="12-A" />
+                      <option value="12-B" />
+                      <option value="Mezun" />
+                    </datalist>
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Danışman Öğretmen</label>
