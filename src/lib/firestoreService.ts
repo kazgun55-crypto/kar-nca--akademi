@@ -2004,6 +2004,30 @@ export interface TeacherMeeting {
   createdAt: string;
 }
 
+const parseLocalIsoDate = (dateStr: string): Date => {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length === 3 && !parts.some(Number.isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+};
+
+const formatLocalIsoDate = (date: Date): string => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const DAYS_TR_LOCAL = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+const emitTeacherMeetingsUpdated = (teacherId: string) => {
+  try {
+    window.dispatchEvent(new CustomEvent('teacher_meetings_updated', { detail: { teacherId } }));
+  } catch {}
+};
+
 export async function saveTeacherMeeting(
   meeting: Omit<TeacherMeeting, 'id' | 'createdAt'> & { id?: string; createdAt?: string }
 ): Promise<TeacherMeeting> {
@@ -2016,19 +2040,21 @@ export async function saveTeacherMeeting(
   };
 
   try {
-    await setDoc(doc(db, 'meetings', meetingId), meetingDoc, { merge: true });
-  } catch (err) {
-    console.warn('Firestore save meeting error, caching locally:', err);
-  }
-
-  try {
     const key = `teacher_meetings_${meeting.teacherId}`;
-    const existing: TeacherMeeting[] = JSON.parse(localStorage.getItem(key) || '[]');
+    const existing: TeacherMeeting[] = safeParseArray(key);
     const filtered = existing.filter(m => m.id !== meetingId);
     const updated = [meetingDoc, ...filtered];
+    updated.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
     localStorage.setItem(key, JSON.stringify(updated));
-    window.dispatchEvent(new Event('storage'));
+    emitTeacherMeetingsUpdated(meeting.teacherId);
   } catch {}
+
+  try {
+    await setDoc(doc(db, 'meetings', meetingId), meetingDoc, { merge: true });
+  } catch (err) {
+    markFirestoreQuotaExceeded(err);
+    console.warn('Firestore save meeting error, cached locally:', err);
+  }
 
   return meetingDoc;
 }
@@ -2047,23 +2073,24 @@ export async function completeTeacherMeeting(
 
   await saveTeacherMeeting(completedDoc);
 
-  // If recurringWeekly, automatically schedule the next week's session 7 days later
+  // If recurringWeekly, automatically schedule the next week's session 7 days later (timezone-safe)
   if (meeting.recurringWeekly) {
-    const currentMeetingDate = new Date(meeting.date);
+    const currentMeetingDate = parseLocalIsoDate(meeting.date);
     const nextDate = new Date(currentMeetingDate);
     nextDate.setDate(nextDate.getDate() + 7);
-    const nextDateStr = nextDate.toISOString().split('T')[0];
+    const nextDateStr = formatLocalIsoDate(nextDate);
+    const nextDayName = DAYS_TR_LOCAL[nextDate.getDay() === 0 ? 6 : nextDate.getDay() - 1];
 
     const nextMeeting: Omit<TeacherMeeting, 'id' | 'createdAt'> = {
       teacherId: meeting.teacherId,
       studentId: meeting.studentId,
       studentName: meeting.studentName,
       studentGrade: meeting.studentGrade,
-      title: `${meeting.studentName} Haftalık Düzenli Koçluk Görüşmesi`,
+      title: meeting.title || `${meeting.studentName} Haftalık Düzenli Koçluk Görüşmesi`,
       type: meeting.type,
       date: nextDateStr,
       time: meeting.time || '16:00',
-      dayOfWeek: meeting.dayOfWeek,
+      dayOfWeek: nextDayName,
       isCompleted: false,
       recurringWeekly: true,
       notes: `Geçen haftaki görüşme tamamlandı. Önceki görüşme notu: ${completionNotes || meeting.notes || 'Normal seyrinde devam ediyor.'}`
@@ -2075,42 +2102,69 @@ export async function completeTeacherMeeting(
 
 export async function deleteTeacherMeeting(meetingId: string, teacherId: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'meetings', meetingId));
-  } catch (err) {
-    console.warn('Firestore delete meeting error:', err);
-  }
-
-  try {
     const key = `teacher_meetings_${teacherId}`;
-    const existing: TeacherMeeting[] = JSON.parse(localStorage.getItem(key) || '[]');
+    const existing: TeacherMeeting[] = safeParseArray(key);
     const updated = existing.filter(m => m.id !== meetingId);
     localStorage.setItem(key, JSON.stringify(updated));
-    window.dispatchEvent(new Event('storage'));
+    emitTeacherMeetingsUpdated(teacherId);
   } catch {}
+
+  try {
+    await deleteDoc(doc(db, 'meetings', meetingId));
+  } catch (err) {
+    markFirestoreQuotaExceeded(err);
+    console.warn('Firestore delete meeting error:', err);
+  }
 }
 
 export function subscribeTeacherMeetings(teacherId: string, callback: (meetings: TeacherMeeting[]) => void) {
   const key = `teacher_meetings_${teacherId}`;
-  const local: TeacherMeeting[] = JSON.parse(localStorage.getItem(key) || '[]');
-  if (local.length > 0) {
-    callback(local);
+  const emitLocal = () => {
+    const list: TeacherMeeting[] = safeParseArray(key);
+    list.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
+    callback(list);
+  };
+
+  emitLocal();
+
+  const onLocalUpdate = (e: Event) => {
+    const detailTeacherId = (e as CustomEvent)?.detail?.teacherId;
+    if (!detailTeacherId || detailTeacherId === teacherId) {
+      emitLocal();
+    }
+  };
+  window.addEventListener('teacher_meetings_updated', onLocalUpdate);
+
+  if (isFirestoreQuotaExceeded) {
+    return () => {
+      window.removeEventListener('teacher_meetings_updated', onLocalUpdate);
+    };
   }
 
+  let unsubSnapshot = () => {};
   try {
     const q = query(collection(db, 'meetings'), where('teacherId', '==', teacherId));
-    return onSnapshot(q, (snap) => {
+    unsubSnapshot = onSnapshot(q, (snap) => {
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as TeacherMeeting));
-      list.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-      localStorage.setItem(key, JSON.stringify(list));
+      list.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
+      try {
+        localStorage.setItem(key, JSON.stringify(list));
+      } catch {}
       callback(list);
     }, (err) => {
+      markFirestoreQuotaExceeded(err);
       console.warn('subscribeTeacherMeetings firestore error:', err);
-      callback(JSON.parse(localStorage.getItem(key) || '[]'));
+      emitLocal();
     });
   } catch (err) {
+    markFirestoreQuotaExceeded(err);
     console.warn('subscribeTeacherMeetings setup error:', err);
-    return () => {};
   }
+
+  return () => {
+    window.removeEventListener('teacher_meetings_updated', onLocalUpdate);
+    unsubSnapshot();
+  };
 }
 
 // --------------------------------------------------------------------------

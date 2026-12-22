@@ -906,10 +906,24 @@ export function MyStudents() {
   // Meeting Modal State & Handlers
   const [showMeetingModal, setShowMeetingModal] = useState<boolean>(false);
   const [meetingModalMode, setMeetingModalMode] = useState<'record_done' | 'schedule_future'>('record_done');
+  const parseLocalMeetingDate = (dateStr: string) => {
+    const parts = String(dateStr || '').split('-').map(Number);
+    if (parts.length === 3 && !parts.some(Number.isNaN)) {
+      return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  };
+
+  const getLocalTodayStr = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
   const [meetingFormData, setMeetingFormData] = useState({
     title: 'Haftalık Birebir Koçluk Görüşmesi',
     type: 'coaching' as 'coaching' | 'exam_analysis' | 'homework_check' | 'parent_meeting' | 'general',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalTodayStr(),
     time: '16:00',
     notes: '',
     recurringWeekly: true
@@ -919,6 +933,8 @@ export function MyStudents() {
     e.preventDefault();
     if (!selectedStudent) return;
     const tId = currentUserId || 'teacher_gokce';
+    const localDate = parseLocalMeetingDate(meetingFormData.date);
+    const computedDayOfWeek = DAYS[localDate.getDay() === 0 ? 6 : localDate.getDay() - 1];
 
     if (meetingModalMode === 'record_done') {
       const activePending = teacherMeetings.find(m => m.studentId === selectedStudent.id && !m.isCompleted);
@@ -932,7 +948,7 @@ export function MyStudents() {
         type: meetingFormData.type,
         date: meetingFormData.date,
         time: meetingFormData.time,
-        dayOfWeek: DAYS[new Date(meetingFormData.date).getDay() === 0 ? 6 : new Date(meetingFormData.date).getDay() - 1],
+        dayOfWeek: computedDayOfWeek,
         isCompleted: false,
         recurringWeekly: meetingFormData.recurringWeekly,
         createdAt: new Date().toISOString()
@@ -941,10 +957,6 @@ export function MyStudents() {
       await completeTeacherMeeting(baseMeeting, meetingFormData.notes);
       showToast('Görüşme tamamlandı olarak kaydedildi! Bir sonraki hafta için otomatik hatırlatma hazırlandı. 🔔');
     } else {
-      const mDate = new Date(meetingFormData.date);
-      const dIndex = mDate.getDay();
-      const dayOfWeek = DAYS[dIndex === 0 ? 6 : dIndex - 1];
-
       await saveTeacherMeeting({
         teacherId: tId,
         studentId: selectedStudent.id,
@@ -954,7 +966,7 @@ export function MyStudents() {
         type: meetingFormData.type,
         date: meetingFormData.date,
         time: meetingFormData.time,
-        dayOfWeek,
+        dayOfWeek: computedDayOfWeek,
         isCompleted: false,
         notes: meetingFormData.notes,
         recurringWeekly: meetingFormData.recurringWeekly
@@ -966,7 +978,7 @@ export function MyStudents() {
     setMeetingFormData({
       title: 'Haftalık Birebir Koçluk Görüşmesi',
       type: 'coaching',
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalTodayStr(),
       time: '16:00',
       notes: '',
       recurringWeekly: true
