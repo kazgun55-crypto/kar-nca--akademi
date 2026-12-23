@@ -4,7 +4,7 @@ import { StatCard } from '@/src/components/StatCard';
 import { motion } from 'motion/react';
 import { Link, Navigate } from 'react-router-dom';
 import { subscribeStudents, subscribeTeachers } from '@/src/lib/firestoreService';
-import { calculateMaarifExamCountdown } from '@/src/lib/curriculum';
+import { calculateLgsCountdown, calculateYksCountdown, calculateMaarifExamCountdown } from '@/src/lib/curriculum';
 import { StudentLeaderboard } from '@/src/components/StudentLeaderboard';
 
 export function Dashboard() {
@@ -38,25 +38,8 @@ export function Dashboard() {
     };
   }, []);
 
-  const calculateCountdownDays = (examType: 'LGS' | 'YKS') => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    
-    let examYear = now.getFullYear();
-    let examMonth = 5; // June is 5 (0-indexed)
-    let examDay = examType === 'LGS' ? 6 : 19; // June 6 or June 19
-    
-    let examDate = new Date(examYear, examMonth, examDay);
-    if (today > examDate) {
-      examDate = new Date(examYear + 1, examMonth, examDay);
-    }
-    
-    const diffTime = examDate.getTime() - today.getTime();
-    return Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-  };
-
-  const lgsDays = calculateCountdownDays('LGS');
-  const yksDays = calculateCountdownDays('YKS');
+  const lgsDays = calculateLgsCountdown();
+  const yksDays = calculateYksCountdown();
   const maarifDays = calculateMaarifExamCountdown();
 
   return (

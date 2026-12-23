@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { logoutFirebase } from '@/src/lib/firestoreService';
+import { calculateLgsCountdown, calculateYksCountdown } from '@/src/lib/curriculum';
 import { 
   LayoutDashboard, 
   Users, 
@@ -50,25 +51,8 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
   const currentUserName = localStorage.getItem('currentUserName') || 'Kullanıcı';
   const filteredNavItems = navItems.filter(item => item.roles.includes(userRole));
 
-  const calculateCountdownDays = (examType: 'LGS' | 'YKS') => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    
-    let examYear = now.getFullYear();
-    let examMonth = 5; // June is 5 (0-indexed)
-    let examDay = examType === 'LGS' ? 6 : 19; // June 6 (LGS 2027) or June 19 (YKS 2027)
-    
-    let examDate = new Date(examYear, examMonth, examDay);
-    if (today > examDate) {
-      examDate = new Date(examYear + 1, examMonth, examDay);
-    }
-    
-    const diffTime = examDate.getTime() - today.getTime();
-    return Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-  };
-
-  const lgsDays = calculateCountdownDays('LGS');
-  const yksDays = calculateCountdownDays('YKS');
+  const lgsDays = calculateLgsCountdown();
+  const yksDays = calculateYksCountdown();
 
   const location = useLocation();
 

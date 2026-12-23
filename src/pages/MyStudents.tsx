@@ -86,6 +86,8 @@ import {
 import { 
   getSubjectsForGrade, 
   getGradeCategory, 
+  calculateLgsCountdown,
+  calculateYksCountdown,
   calculateMaarifExamCountdown,
   getExamCountdownForGrade,
   GradeExamCountdown,
@@ -181,25 +183,8 @@ export function MyStudents() {
     return () => unsub();
   }, [selectedStudent?.id]);
   
-  const calculateCountdownDays = (examType: 'LGS' | 'YKS') => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    
-    let examYear = now.getFullYear();
-    let examMonth = 5; // June is 5 (0-indexed)
-    let examDay = examType === 'LGS' ? 6 : 19; // June 6 (LGS) or June 19 (YKS)
-    
-    let examDate = new Date(examYear, examMonth, examDay);
-    if (today > examDate) {
-      examDate = new Date(examYear + 1, examMonth, examDay);
-    }
-    
-    const diffTime = examDate.getTime() - today.getTime();
-    return Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-  };
-
-  const lgsDays = calculateCountdownDays('LGS');
-  const yksDays = calculateCountdownDays('YKS');
+  const lgsDays = calculateLgsCountdown();
+  const yksDays = calculateYksCountdown();
   const maarifDays = calculateMaarifExamCountdown();
   
   // Teachers ONLY ever see their own students; admin can toggle if desired

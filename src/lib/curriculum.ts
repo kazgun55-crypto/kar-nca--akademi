@@ -1322,29 +1322,37 @@ export function getCurriculumSubjectsByTrack(track: CurriculumTrack, grade: stri
   }));
 }
 
-// Exam Countdown Calculations
-export function calculateLgsCountdown(): number {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let examYear = now.getFullYear();
-  let examDate = new Date(examYear, 5, 7); // ~June 7
-  if (today > examDate) {
-    examDate = new Date(examYear + 1, 5, 7);
+// Exam Countdown Calculations (Official MEB / ÖSYM Dates - Europe/Istanbul)
+function getNextExamDateMs(monthZeroIndexed: number, day: number, hourTrt: number, minuteTrt: number): number {
+  const nowMs = Date.now();
+  const nowYear = new Date(nowMs).getFullYear();
+  const makeIsoTrt = (year: number) => {
+    const mm = String(monthZeroIndexed + 1).padStart(2, '0');
+    const dd = String(day).padStart(2, '0');
+    const hh = String(hourTrt).padStart(2, '0');
+    const min = String(minuteTrt).padStart(2, '0');
+    return new Date(`${year}-${mm}-${dd}T${hh}:${min}:00+03:00`).getTime();
+  };
+
+  let targetMs = makeIsoTrt(nowYear);
+  if (nowMs >= targetMs) {
+    targetMs = makeIsoTrt(nowYear + 1);
   }
-  const diff = examDate.getTime() - today.getTime();
-  return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+  return targetMs;
+}
+
+export function calculateLgsCountdown(): number {
+  // MEB 2027 LGS Resmi Sınav Tarihi: 13 Haziran 2027 Pazar, 09:30
+  const targetMs = getNextExamDateMs(5, 13, 9, 30);
+  const diff = targetMs - Date.now();
+  return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
 }
 
 export function calculateYksCountdown(): number {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let examYear = now.getFullYear();
-  let examDate = new Date(examYear, 5, 20); // ~June 20
-  if (today > examDate) {
-    examDate = new Date(examYear + 1, 5, 20);
-  }
-  const diff = examDate.getTime() - today.getTime();
-  return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+  // ÖSYM 2027 YKS (TYT) Resmi Sınav Tarihi: 19 Haziran 2027 Cumartesi, 10:15
+  const targetMs = getNextExamDateMs(5, 19, 10, 15);
+  const diff = targetMs - Date.now();
+  return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
 }
 
 export function calculateMaarifExamCountdown(): { days: number; title: string; subtitle: string } {
@@ -1388,20 +1396,14 @@ export interface GradeExamCountdown {
 
 export function getExamCountdownForGrade(grade: string): GradeExamCountdown {
   const g = (grade || '').toLowerCase().trim();
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const currentYear = now.getFullYear();
 
   // 1) 8. Sınıf / LGS Hazırlık (Sadece 8. sınıf LGS sayacı görür!)
   if (g.includes('8') || g.includes('lgs')) {
-    let examDate = new Date(currentYear, 5, 6); // 6 Haziran LGS
-    if (today > examDate) examDate = new Date(currentYear + 1, 5, 6);
-    const days = Math.max(0, Math.ceil((examDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)));
     return {
-      days,
+      days: calculateLgsCountdown(),
       label: 'LGS Sınav Sayacı',
       shortLabel: 'LGS',
-      subtitle: 'Hedef: 8. Sınıf LGS Sınavı (6 Haziran)',
+      subtitle: 'Hedef: 8. Sınıf LGS Sınavı (13 Haziran)',
       category: 'lgs',
       examType: 'LGS',
       themeColor: 'primary'
@@ -1438,12 +1440,9 @@ export function getExamCountdownForGrade(grade: string): GradeExamCountdown {
 
   // 4) 11. Sınıf, 12. Sınıf, Mezun / YKS
   if (g.includes('11') || g.includes('12') || g.includes('yks') || g.includes('mezun')) {
-    let examDate = new Date(currentYear, 5, 19); // 19 Haziran YKS
-    if (today > examDate) examDate = new Date(currentYear + 1, 5, 19);
-    const days = Math.max(0, Math.ceil((examDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)));
     const is11 = g.includes('11');
     return {
-      days,
+      days: calculateYksCountdown(),
       label: is11 ? '11. Sınıf YKS / TYT Hazırlık Sayacı' : 'YKS (TYT-AYT) Sınav Sayacı',
       shortLabel: is11 ? '11. Sınıf YKS' : 'YKS',
       subtitle: is11 ? 'Hedef: YKS 2027 Temel Yeterlilik Testi' : 'Hedef: Yükseköğretim Kurumları Sınavı (19 Haziran)',
@@ -1469,11 +1468,8 @@ export function getExamCountdownForGrade(grade: string): GradeExamCountdown {
   }
 
   // Genel / Tanımsız Sınıf Durumu
-  let examDate = new Date(currentYear, 5, 19);
-  if (today > examDate) examDate = new Date(currentYear + 1, 5, 19);
-  const days = Math.max(0, Math.ceil((examDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)));
   return {
-    days,
+    days: calculateYksCountdown(),
     label: 'Akademik Sınav Sayacı',
     shortLabel: 'Sınav',
     subtitle: 'Hedef: Akademik Başarı Sınavı',
