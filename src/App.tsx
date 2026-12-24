@@ -16,7 +16,6 @@ import { MyStudents } from './pages/MyStudents';
 import { Library } from './pages/Library';
 import { TeacherCalendar } from './pages/TeacherCalendar';
 import { Leaderboard } from './pages/Leaderboard';
-import { QuestionSolver } from './pages/QuestionSolver';
 import { Resources } from './pages/Resources';
 import { initGlobalCloudSync } from './lib/firestoreService';
 import { StudyTimerProvider } from './contexts/StudyTimerContext';
@@ -84,8 +83,6 @@ export default function App() {
                   <Route path="/library" element={<Library />} />
                   <Route path="/resources" element={<Resources />} />
                   <Route path="/kaynaklar" element={<Resources />} />
-                  <Route path="/solver" element={<QuestionSolver />} />
-                  <Route path="/soru-cozucu" element={<QuestionSolver />} />
                   <Route path="/assignments" element={<AssignmentFlow />} />
                   <Route path="/enter-trial" element={<EnterTrial />} />
                   <Route path="/analytics" element={<Analytics />} />

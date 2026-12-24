@@ -31,7 +31,6 @@ const navItems = [
   { icon: Calendar, label: 'Takvim & Görüşmeler', path: '/calendar', roles: ['teacher', 'admin'] },
   { icon: Users, label: 'Öğrenci Dizini', path: '/students', roles: ['admin'] },
   { icon: UserCircle, label: 'Öğrenci Portalı', path: '/portal', roles: ['student'] },
-  { icon: Sparkles, label: 'Soru Çözücü AI', path: '/solver', roles: ['student', 'teacher', 'admin'], isSpecial: true },
   { icon: BookMarked, label: 'Kaynaklarım', path: '/resources', roles: ['student', 'teacher', 'admin'] },
   { icon: BookOpen, label: 'Kütüphanem', path: '/library', roles: ['student', 'teacher', 'admin'] },
   { icon: ClipboardCheck, label: 'Deneme Gir', path: '/enter-trial', roles: ['student'] },
