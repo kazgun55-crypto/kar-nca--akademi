@@ -5,6 +5,7 @@ import { NavLink } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '@/src/lib/utils';
 import { logoutFirebase } from '@/src/lib/firestoreService';
+import { GlobalStudyTimerBar } from './GlobalStudyTimerBar';
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -143,6 +144,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <span>Menü</span>
           </button>
         </nav>
+
+        {/* Persistent Study Stopwatch Bar (Visible across all screens) */}
+        <GlobalStudyTimerBar />
       </div>
     </div>
   );

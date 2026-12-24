@@ -38,6 +38,7 @@ import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
 import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
 import { getStudentAvatarUrl } from '../lib/avatarUtils';
+import { useStudyTimer } from '../contexts/StudyTimerContext';
 
 interface Task {
   id: string;
@@ -137,16 +138,21 @@ export function StudentPortal() {
   const [studentSearchQuery, setStudentSearchQuery] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
-  // ⏱️ Çalışma Sayacı & Süre Takip State'leri
-  const [activeTimerTaskId, setActiveTimerTaskId] = useState<string | null>(null);
-  const [activeTimerTaskTitle, setActiveTimerTaskTitle] = useState<string>('');
-  const [activeTimerTaskSubject, setActiveTimerTaskSubject] = useState<string>('');
-  const [activeTimerSeconds, setActiveTimerSeconds] = useState<number>(0);
-  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
+  // ⏱️ Global Çalışma Sayacı (Sayfa değiştirince veya ekran kapanınca durmaz, duraklatınca/site kapanınca durur)
+  const {
+    activeTimerTaskId,
+    activeTimerSeconds,
+    isTimerRunning,
+    formatTimerDisplay,
+    startTimer,
+    pauseTimer,
+    resumeTimer,
+    finishTimer
+  } = useStudyTimer();
+
   const [todayStudyMinutes, setTodayStudyMinutes] = useState<number>(0);
   const [todayStudySessions, setTodayStudySessions] = useState<StudentStudySession[]>([]);
   const [dailyStudySummary, setDailyStudySummary] = useState<DailyStudySummary>({});
-  const timerStartTimeRef = useRef<number | null>(null);
 
   // 📚 Soru ve Konu Kaynaklarım
   const [studentResources, setStudentResources] = useState<StudentResource[]>([]);
@@ -168,29 +174,6 @@ export function StudentPortal() {
     const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
     if (!targetStudentId) return;
 
-    // Restore cached timer if available
-    try {
-      const savedTimerRaw = localStorage.getItem(`active_timer_${targetStudentId}`);
-      if (savedTimerRaw) {
-        const savedTimer = JSON.parse(savedTimerRaw);
-        if (savedTimer && savedTimer.taskId) {
-          setActiveTimerTaskId(savedTimer.taskId);
-          setActiveTimerTaskTitle(savedTimer.taskTitle || 'Ödev Çalışması');
-          setActiveTimerTaskSubject(savedTimer.subject || 'Ders');
-          
-          let currentSec = savedTimer.seconds || 0;
-          if (savedTimer.isRunning && savedTimer.lastTickTime) {
-            const elapsed = Math.floor((Date.now() - savedTimer.lastTickTime) / 1000);
-            if (elapsed > 0 && elapsed < 86400) {
-              currentSec += elapsed;
-            }
-          }
-          setActiveTimerSeconds(currentSec);
-          setIsTimerRunning(savedTimer.isRunning || false);
-        }
-      }
-    } catch {}
-
     const unsub = subscribeStudentStudySessions(targetStudentId, (sessions, summary) => {
       setDailyStudySummary(summary);
       const todayIso = new Date().toISOString().split('T')[0];
@@ -207,173 +190,44 @@ export function StudentPortal() {
     return () => unsub();
   }, [studentId]);
 
-  // Interval timer tick for live stopwatch
+  // Listen for timer saves triggered from any screen (including global floating bar)
   useEffect(() => {
-    let interval: any = null;
-    const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
-
-    if (isTimerRunning) {
-      interval = setInterval(() => {
-        setActiveTimerSeconds(prev => {
-          const next = prev + 1;
-          // Persist progress periodically
-          if (next % 5 === 0) {
-            try {
-              const current = localStorage.getItem(`active_timer_${targetStudentId}`);
-              if (current) {
-                const parsed = JSON.parse(current);
-                parsed.seconds = next;
-                parsed.lastTickTime = Date.now();
-                localStorage.setItem(`active_timer_${targetStudentId}`, JSON.stringify(parsed));
-              }
-            } catch {}
-          }
-          return next;
-        });
-      }, 1000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
+    const onTimerSaved = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
+      if (!detail || detail.studentId !== targetStudentId) return;
+      if (Array.isArray(detail.updatedTasks) && detail.updatedTasks.length > 0) {
+        setTasks(detail.updatedTasks);
+        const dayIndex = new Date().getDay();
+        const todayName = DAYS_TR[dayIndex === 0 ? 6 : dayIndex - 1];
+        setTodayTasks(detail.updatedTasks.filter((t: Task) => t.day === todayName));
+      }
     };
-  }, [isTimerRunning, studentId]);
-
-  const formatTimerDisplay = (totalSec: number) => {
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    if (h > 0) {
-      return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-    }
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
+    window.addEventListener('study_timer_saved', onTimerSaved);
+    return () => window.removeEventListener('study_timer_saved', onTimerSaved);
+  }, [studentId]);
 
   const handleStartTaskTimer = (task: Task) => {
     const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
-    if (isTimerRunning && activeTimerTaskId === task.id) {
-      setSyncToast(`"${task.title}" için sayaç zaten aktif çalışıyor.`);
-      setTimeout(() => setSyncToast(null), 2500);
-      return;
-    }
-
-    const startingSec = task.studySeconds || 0;
-    setActiveTimerTaskId(task.id);
-    setActiveTimerTaskTitle(task.title || task.topic || 'Ödev Çalışması');
-    setActiveTimerTaskSubject(task.subject || 'Ders');
-    setActiveTimerSeconds(startingSec);
-    setIsTimerRunning(true);
-    timerStartTimeRef.current = Date.now();
-
-    localStorage.setItem(`active_timer_${targetStudentId}`, JSON.stringify({
+    startTimer({
+      studentId: targetStudentId,
       taskId: task.id,
       taskTitle: task.title || task.topic || 'Ödev Çalışması',
       subject: task.subject || 'Ders',
-      seconds: startingSec,
-      isRunning: true,
-      startedAt: new Date().toISOString(),
-      lastTickTime: Date.now()
-    }));
-
-    setSyncToast(`⏱️ "${task.title}" için çalışma sayacı başlatıldı! Başarılar! 🚀`);
-    setTimeout(() => setSyncToast(null), 3500);
+      initialSeconds: task.studySeconds || 0
+    });
   };
 
   const handlePauseTaskTimer = () => {
-    const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
-    setIsTimerRunning(false);
-    try {
-      const current = localStorage.getItem(`active_timer_${targetStudentId}`);
-      if (current) {
-        const parsed = JSON.parse(current);
-        parsed.isRunning = false;
-        parsed.seconds = activeTimerSeconds;
-        parsed.lastTickTime = Date.now();
-        localStorage.setItem(`active_timer_${targetStudentId}`, JSON.stringify(parsed));
-      }
-    } catch {}
-    setSyncToast('⏱️ Çalışma sayacı duraklatıldı.');
-    setTimeout(() => setSyncToast(null), 2500);
+    pauseTimer();
   };
 
   const handleResumeTaskTimer = () => {
-    const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
-    setIsTimerRunning(true);
-    try {
-      const current = localStorage.getItem(`active_timer_${targetStudentId}`);
-      if (current) {
-        const parsed = JSON.parse(current);
-        parsed.isRunning = true;
-        parsed.lastTickTime = Date.now();
-        localStorage.setItem(`active_timer_${targetStudentId}`, JSON.stringify(parsed));
-      }
-    } catch {}
-    setSyncToast('⏱️ Çalışma sayacı devam ediyor...');
-    setTimeout(() => setSyncToast(null), 2500);
+    resumeTimer();
   };
 
   const handleFinishTaskTimer = async (completedTask = true) => {
-    if (!activeTimerTaskId) return;
-    const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
-    const durationSec = activeTimerSeconds;
-    const currentTaskId = activeTimerTaskId;
-    const currentTitle = activeTimerTaskTitle;
-    const currentSubject = activeTimerTaskSubject;
-
-    setIsTimerRunning(false);
-    setActiveTimerTaskId(null);
-    setActiveTimerSeconds(0);
-    localStorage.removeItem(`active_timer_${targetStudentId}`);
-
-    if (durationSec < 15) {
-      setSyncToast('Çalışma süresi 15 saniyeden kısa olduğu için kaydedilmedi.');
-      setTimeout(() => setSyncToast(null), 3000);
-      return;
-    }
-
-    const minutes = Math.max(1, Math.round(durationSec / 60));
-
-    // Save session to Firestore and update dailyStudySummary
-    await saveStudentStudySession(targetStudentId, {
-      taskId: currentTaskId,
-      taskTitle: currentTitle,
-      subject: currentSubject,
-      durationSeconds: durationSec,
-      startedAt: new Date(Date.now() - durationSec * 1000).toISOString(),
-      endedAt: new Date().toISOString()
-    });
-
-    // Update task studySeconds and durationMinutes
-    const updatedTasks = tasks.map(t => {
-      if (t.id === currentTaskId) {
-        const totalSec = (t.studySeconds || 0) + durationSec;
-        return {
-          ...t,
-          completed: completedTask ? true : t.completed,
-          studySeconds: totalSec,
-          durationMinutes: Math.round(totalSec / 60)
-        };
-      }
-      return t;
-    });
-
-    setTasks(updatedTasks);
-    await saveStudentTasks(targetStudentId, updatedTasks);
-
-    const dayIndex = new Date().getDay();
-    const todayName = DAYS_TR[dayIndex === 0 ? 6 : dayIndex - 1];
-    setTodayTasks(updatedTasks.filter(t => t.day === todayName));
-
-    setSyncToast(`⏱️ Harika! "${currentTitle}" için ${minutes} dakikalık çalışma kaydedildi ve öğretmenine iletildi! 🎉`);
-    setTimeout(() => setSyncToast(null), 4500);
-  };
-
-  const handleCancelTimer = () => {
-    const targetStudentId = studentId || localStorage.getItem('currentUserId') || '1';
-    setIsTimerRunning(false);
-    setActiveTimerTaskId(null);
-    setActiveTimerSeconds(0);
-    localStorage.removeItem(`active_timer_${targetStudentId}`);
-    setSyncToast('Çalışma sayacı sıfırlandı.');
-    setTimeout(() => setSyncToast(null), 2500);
+    await finishTimer(completedTask, tasks);
   };
 
   // Daily & Incomplete Tasks Reminder Logic (İlk girişte ve 1 saat aralıklarla hatırlatılır)
@@ -4752,84 +4606,6 @@ export function StudentPortal() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* ⏱️ Floating Live Study Stopwatch Widget */}
-      {activeTimerTaskId && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[95%] max-w-xl bg-slate-900/95 backdrop-blur-md text-white px-4 sm:px-6 py-3 sm:py-3.5 rounded-3xl shadow-2xl border border-white/20 flex items-center justify-between gap-3 sm:gap-4 animate-in fade-in slide-in-from-bottom-5">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className={cn(
-              "w-10 h-10 rounded-2xl flex items-center justify-center shrink-0",
-              isTimerRunning ? "bg-emerald-500/20 text-emerald-400 ring-2 ring-emerald-500/40" : "bg-amber-500/20 text-amber-400 ring-2 ring-amber-500/30"
-            )}>
-              <Timer className={cn("w-5 h-5", isTimerRunning && "animate-spin")} style={{ animationDuration: '3s' }} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 mb-0.5">
-                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/90 truncate max-w-[100px]">
-                  {activeTimerTaskSubject}
-                </span>
-                <span className={cn(
-                  "text-[10px] font-bold",
-                  isTimerRunning ? "text-emerald-300" : "text-amber-300"
-                )}>
-                  {isTimerRunning ? 'Sayılıyor...' : 'Duraklatıldı'}
-                </span>
-              </div>
-              <p className="font-extrabold text-xs sm:text-sm text-white truncate max-w-[150px] sm:max-w-[260px]">
-                {activeTimerTaskTitle}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="text-right pr-1 sm:pr-2">
-              <span className="font-mono text-base sm:text-xl font-black text-emerald-400 tracking-wider">
-                {formatTimerDisplay(activeTimerSeconds)}
-              </span>
-            </div>
-
-            {isTimerRunning ? (
-              <button
-                type="button"
-                onClick={handlePauseTaskTimer}
-                className="p-2 sm:p-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white transition-all active:scale-95 cursor-pointer"
-                title="Duraklat"
-              >
-                <Pause className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleResumeTaskTimer}
-                className="p-2 sm:p-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white transition-all active:scale-95 shadow-md shadow-emerald-500/30 cursor-pointer"
-                title="Devam Et"
-              >
-                <Play className="w-4 h-4 fill-current" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => handleFinishTaskTimer(true)}
-              className="px-3 sm:px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black transition-all active:scale-95 flex items-center gap-1.5 shadow-md shadow-emerald-500/30 cursor-pointer"
-              title="Ödevi Bitir ve Süreyi Kaydet"
-            >
-              <Check className="w-4 h-4" />
-              <span className="hidden sm:inline">Bitir & Kaydet</span>
-              <span className="sm:hidden">Bitir</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCancelTimer}
-              className="p-1.5 sm:p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
-              title="Sayacı İptal Et"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Profil Resmi & Avatar Seçim Modalı */}
       <AvatarPickerModal

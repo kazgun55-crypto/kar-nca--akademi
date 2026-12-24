@@ -19,6 +19,7 @@ import { Leaderboard } from './pages/Leaderboard';
 import { QuestionSolver } from './pages/QuestionSolver';
 import { Resources } from './pages/Resources';
 import { initGlobalCloudSync } from './lib/firestoreService';
+import { StudyTimerProvider } from './contexts/StudyTimerContext';
 
 function DirectStudentRedirect() {
   const { studentId } = useParams();
@@ -60,40 +61,42 @@ export default function App() {
 
   return (
     <Router>
-      <Routes>
-        {/* Direct Public Student Sharing Routes (Zero-barrier for students & parents on any device) */}
-        <Route path="/p/:studentId" element={<DirectStudentRedirect />} />
-        <Route path="/program/:studentId" element={<DirectStudentRedirect />} />
-        <Route path="/ogrenci/:studentId" element={<DirectStudentRedirect />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/*" element={
-          <ProtectedRoute>
-            <Layout>
-              <Routes>
-                <Route path="/" element={<Dashboard />} />
-                <Route path="/leaderboard" element={<Leaderboard />} />
-                <Route path="/teachers" element={<TeacherDirectory />} />
-                <Route path="/teachers/new" element={<AddTeacher />} />
-                <Route path="/students" element={<StudentDirectory />} />
-                <Route path="/students/new" element={<AddStudent />} />
-                <Route path="/my-students" element={<MyStudents />} />
-                <Route path="/calendar" element={<TeacherCalendar />} />
-                <Route path="/portal" element={<StudentPortal />} />
-                <Route path="/library" element={<Library />} />
-                <Route path="/resources" element={<Resources />} />
-                <Route path="/kaynaklar" element={<Resources />} />
-                <Route path="/solver" element={<QuestionSolver />} />
-                <Route path="/soru-cozucu" element={<QuestionSolver />} />
-                <Route path="/assignments" element={<AssignmentFlow />} />
-                <Route path="/enter-trial" element={<EnterTrial />} />
-                <Route path="/analytics" element={<Analytics />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="*" element={<Dashboard />} />
-              </Routes>
-            </Layout>
-          </ProtectedRoute>
-        } />
-      </Routes>
+      <StudyTimerProvider>
+        <Routes>
+          {/* Direct Public Student Sharing Routes (Zero-barrier for students & parents on any device) */}
+          <Route path="/p/:studentId" element={<DirectStudentRedirect />} />
+          <Route path="/program/:studentId" element={<DirectStudentRedirect />} />
+          <Route path="/ogrenci/:studentId" element={<DirectStudentRedirect />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/*" element={
+            <ProtectedRoute>
+              <Layout>
+                <Routes>
+                  <Route path="/" element={<Dashboard />} />
+                  <Route path="/leaderboard" element={<Leaderboard />} />
+                  <Route path="/teachers" element={<TeacherDirectory />} />
+                  <Route path="/teachers/new" element={<AddTeacher />} />
+                  <Route path="/students" element={<StudentDirectory />} />
+                  <Route path="/students/new" element={<AddStudent />} />
+                  <Route path="/my-students" element={<MyStudents />} />
+                  <Route path="/calendar" element={<TeacherCalendar />} />
+                  <Route path="/portal" element={<StudentPortal />} />
+                  <Route path="/library" element={<Library />} />
+                  <Route path="/resources" element={<Resources />} />
+                  <Route path="/kaynaklar" element={<Resources />} />
+                  <Route path="/solver" element={<QuestionSolver />} />
+                  <Route path="/soru-cozucu" element={<QuestionSolver />} />
+                  <Route path="/assignments" element={<AssignmentFlow />} />
+                  <Route path="/enter-trial" element={<EnterTrial />} />
+                  <Route path="/analytics" element={<Analytics />} />
+                  <Route path="/settings" element={<Settings />} />
+                  <Route path="*" element={<Dashboard />} />
+                </Routes>
+              </Layout>
+            </ProtectedRoute>
+          } />
+        </Routes>
+      </StudyTimerProvider>
     </Router>
   );
 }
