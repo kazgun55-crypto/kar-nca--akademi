@@ -33,6 +33,7 @@ import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { StudentTrialAnalysis, AllStudentsTrialOverview } from '../components/StudentTrialAnalysis';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
+import { ArchivedProgramsModal } from '../components/ArchivedProgramsModal';
 import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
 import { TopicPickerModal } from '../components/TopicPickerModal';
 import { getStudentAvatarUrl } from '../lib/avatarUtils';
@@ -259,6 +260,7 @@ export function MyStudents() {
   const [studentErrors, setStudentErrors] = useState<any[]>([]);
   const [studentTasks, setStudentTasks] = useState<Task[]>([]);
   const [archivedPrograms, setArchivedPrograms] = useState<any[]>([]);
+  const [showArchivedProgramsModal, setShowArchivedProgramsModal] = useState(false);
   const [subjectPerformance, setSubjectPerformance] = useState<any[]>([]);
   const [weeklyActivity, setWeeklyActivity] = useState<any[]>([]);
 
@@ -1793,6 +1795,17 @@ export function MyStudents() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {archivedPrograms.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowArchivedProgramsModal(true)}
+                        className="px-4 py-2.5 bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant/20 rounded-2xl text-xs font-black transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap"
+                        title="Önceki haftaların arşivlenmiş programlarını açılır pencerede görüntüle"
+                      >
+                        <History className="w-4 h-4 text-primary" />
+                        <span>Önceki Programlar ({archivedPrograms.length})</span>
+                      </button>
+                    )}
                     <button 
                       type="button"
                       onClick={() => setShowNewWeekModal(true)}
@@ -2047,38 +2060,6 @@ export function MyStudents() {
                 ))}
               </div>
 
-              {/* Archived Programs for Teacher */}
-              {archivedPrograms.length > 0 && (
-                <div className="mt-12 space-y-6">
-                  <div className="flex items-center gap-3">
-                    <History className="w-6 h-6 text-primary" />
-                    <h4 className="text-xl font-bold text-on-surface">Önceki Programlar</h4>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {archivedPrograms.map((archive) => (
-                      <div key={archive.id} className="p-6 bg-surface-container-lowest rounded-[2rem] border border-outline-variant/10 shadow-sm space-y-4">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">{archive.endDate}</p>
-                            <h5 className="font-bold text-on-surface">Haftalık Program</h5>
-                          </div>
-                          <span className="text-xs font-black text-tertiary bg-tertiary/10 px-2 py-1 rounded-lg">
-                            %{archive.completionRate}
-                          </span>
-                        </div>
-                        <div className="space-y-2">
-                          <div className="h-1.5 bg-surface-container-high rounded-full overflow-hidden">
-                            <div className="h-full bg-tertiary" style={{ width: `${archive.completionRate}%` }} />
-                          </div>
-                          <p className="text-[10px] font-medium text-on-surface-variant">
-                            {archive.tasks.length} görevden {archive.tasks.filter((t: any) => t.completed).length} tanesi tamamlandı.
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           ) : activeTab === 'trials' ? (
             <StudentTrialAnalysis
@@ -4519,6 +4500,17 @@ export function MyStudents() {
             }));
             showToast(`${trackLabel} • ${subject}: "${topicTitle}" seçildi!`);
           }}
+        />
+      )}
+
+      {/* Önceki Haftaların Programları Açılır Penceresi */}
+      {selectedStudent && (
+        <ArchivedProgramsModal
+          isOpen={showArchivedProgramsModal}
+          onClose={() => setShowArchivedProgramsModal(false)}
+          archives={archivedPrograms}
+          title="Önceki Programlar"
+          subtitle={selectedStudent.name}
         />
       )}
     </div>

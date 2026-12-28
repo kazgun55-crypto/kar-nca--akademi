@@ -37,6 +37,7 @@ import { fetchAiAnalysisSafely } from '../lib/aiAnalysisService';
 import { exportAiAnalysisToPdf } from '../lib/pdfExportService';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
 import { SubjectResourcesModal } from '../components/SubjectResourcesModal';
+import { ArchivedProgramsModal } from '../components/ArchivedProgramsModal';
 import { getStudentAvatarUrl } from '../lib/avatarUtils';
 import { useStudyTimer } from '../contexts/StudyTimerContext';
 
@@ -92,6 +93,7 @@ export function StudentPortal() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [todayTasks, setTodayTasks] = useState<Task[]>([]);
   const [archivedPrograms, setArchivedPrograms] = useState<ArchivedProgram[]>([]);
+  const [showArchivedProgramsModal, setShowArchivedProgramsModal] = useState(false);
   const [trialHistory, setTrialHistory] = useState<TrialData[]>([]);
   const [selectedTrial, setSelectedTrial] = useState<TrialData | null>(null);
   const [viewMode, setViewMode] = useState<'today' | 'weekly'>('today');
@@ -3360,54 +3362,30 @@ export function StudentPortal() {
             </div>
           )}
 
-          {/* Archived Programs */}
+          {/* Archived Programs - Compact Trigger Bar */}
           {archivedPrograms.length > 0 && (
-            <div className="bg-surface-container-lowest rounded-[2.5rem] p-10 border border-outline-variant/10 shadow-sm">
-              <div className="flex items-center gap-3 mb-8">
-                <History className="w-6 h-6 text-primary" />
-                <h3 className="text-2xl font-bold font-manrope">Geçmiş Programlar</h3>
+            <button
+              type="button"
+              onClick={() => setShowArchivedProgramsModal(true)}
+              className="w-full bg-surface-container-lowest hover:bg-surface-container-low rounded-2xl px-5 py-4 border border-outline-variant/15 shadow-sm flex items-center justify-between gap-4 transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <History className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold font-manrope text-on-surface truncate">
+                    Geçmiş Programlar
+                  </h3>
+                  <p className="text-xs text-on-surface-variant font-medium truncate">
+                    Önceki haftaların {archivedPrograms.length} arşivlenmiş programı
+                  </p>
+                </div>
               </div>
-              <div className="space-y-4">
-                {archivedPrograms.map((archive) => (
-                  <div key={archive.id} className="p-6 bg-surface-container-low rounded-3xl border border-outline-variant/5 group">
-                    <div className="flex items-center justify-between mb-4">
-                      <div>
-                        <p className="text-xs font-bold text-on-surface-variant uppercase tracking-widest">{archive.endDate}</p>
-                        <h4 className="font-bold text-on-surface">Haftalık Program Arşivi</h4>
-                      </div>
-                      <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-all">
-                        <button 
-                          onClick={() => restoreArchive(archive)}
-                          className="p-2 text-primary hover:bg-primary/10 rounded-xl transition-all"
-                          title="Geri Yükle"
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                        </button>
-                        <button 
-                          onClick={() => deleteArchive(archive.id)}
-                          className="p-2 text-outline hover:text-secondary hover:bg-secondary/10 rounded-xl transition-all"
-                          title="Sil"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <div className="flex-grow h-2 bg-surface-container-high rounded-full overflow-hidden">
-                        <div 
-                          className="h-full bg-tertiary" 
-                          style={{ width: `${archive.completionRate}%` }}
-                        />
-                      </div>
-                      <span className="text-xs font-black text-tertiary">%{archive.completionRate}</span>
-                    </div>
-                    <p className="text-[10px] font-bold text-on-surface-variant mt-2">
-                      {archive.tasks.length} görevden {archive.tasks.filter(t => t.completed).length} tanesi tamamlandı.
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
+              <span className="px-4 py-2 rounded-xl bg-primary/10 text-primary text-xs font-bold whitespace-nowrap shrink-0">
+                Görüntüle
+              </span>
+            </button>
           )}
         </div>
       </div>
@@ -4606,6 +4584,16 @@ export function StudentPortal() {
           setSyncToast(msg);
           setTimeout(() => setSyncToast(null), 3500);
         }}
+      />
+      {/* Önceki Haftaların Programları Açılır Penceresi */}
+      <ArchivedProgramsModal
+        isOpen={showArchivedProgramsModal}
+        onClose={() => setShowArchivedProgramsModal(false)}
+        archives={archivedPrograms}
+        title="Geçmiş Programlar"
+        subtitle={studentName}
+        onRestore={(archive) => restoreArchive(archive as ArchivedProgram)}
+        onDelete={deleteArchive}
       />
     </div>
   );
