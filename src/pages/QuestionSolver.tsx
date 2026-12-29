@@ -520,7 +520,7 @@ ${solution.steps.map(s => `${s.title}\n${s.explanation}${s.mathOrDetail ? `\n> $
 🔑 Altın Püf Noktası: ${solution.keyTip}
 ⚠️ Dikkat Edilecek Tuzak: ${solution.commonMistake}
 
-KökKoç AI Soru Çözücü ile çözüldü.`;
+KökKoçluk AI Soru Çözücü ile çözüldü.`;
 
     navigator.clipboard.writeText(text);
     setCopiedSuccess(true);

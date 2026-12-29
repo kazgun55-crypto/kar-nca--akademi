@@ -40,9 +40,9 @@ export function StudentDirectory() {
 
   const handleSendMail = (student: any) => {
     const email = student.email || `${student.username}@okul.com`;
-    const subject = encodeURIComponent('Öğrenci Giriş Bilgileri - KökKoç');
+    const subject = encodeURIComponent('Öğrenci Giriş Bilgileri - KökKoçluk');
     const body = encodeURIComponent(
-      `Merhaba ${student.name},\n\nKökKoç portalı giriş bilgileriniz aşağıdadır:\n\n` +
+      `Merhaba ${student.name},\n\nKökKoçluk portalı giriş bilgileriniz aşağıdadır:\n\n` +
       `Kullanıcı Adı: ${student.username}\n` +
       `Şifre: ${student.password}\n\n` +
       `Giriş Yapmak İçin Portal Adresi: ${window.location.origin}\n\n` +

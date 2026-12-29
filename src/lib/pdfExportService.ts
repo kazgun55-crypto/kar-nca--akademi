@@ -280,7 +280,7 @@ export function exportAiAnalysisToPdf(analysis: any, studentName: string = 'Öğ
 <body>
   <div class="no-print-bar">
     <div>
-      <strong>KökKoç</strong> • Öğrenci Gelişim & Veli Bilgilendirme Raporu (${studentName})
+      <strong>KökKoçluk</strong> • Öğrenci Gelişim & Veli Bilgilendirme Raporu (${studentName})
     </div>
     <div style="display: flex; gap: 8px;">
       <button class="btn" onclick="window.print()">
@@ -296,7 +296,7 @@ export function exportAiAnalysisToPdf(analysis: any, studentName: string = 'Öğ
     <!-- Header -->
     <div class="header">
       <div>
-        <h1 class="logo-title">KökKoç</h1>
+        <h1 class="logo-title">KökKoçluk</h1>
         <p class="sub-title">Öğrenci Gelişim & Veli Bilgilendirme Raporu</p>
       </div>
       <div class="meta-box">
@@ -459,7 +459,7 @@ export function exportAiAnalysisToPdf(analysis: any, studentName: string = 'Öğ
     </div>
 
     <div class="footer-note">
-      KökKoç Akademik Takip ve Koçluk Sistemi • Veli Bilgilendirme Raporu
+      KökKoçluk Akademik Takip ve Koçluk Sistemi • Veli Bilgilendirme Raporu
     </div>
   </div>
 

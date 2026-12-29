@@ -160,7 +160,7 @@ export function Login() {
               </div>
               <div>
                 <h1 className="font-manrope font-extrabold text-2xl sm:text-3xl tracking-tight text-white leading-tight">
-                  KökKoç
+                  KökKoçluk
                 </h1>
                 <span className="text-[11px] font-semibold text-[#dbe2ce] tracking-widest">
                   Akademik Takip Portalı
@@ -169,7 +169,7 @@ export function Login() {
             </div>
             <h2 className="text-3xl sm:text-4xl font-manrope font-extrabold leading-tight mb-4 [text-wrap:balance]">Akademik Yolculuğuna Devam Et</h2>
             <p className="text-[#e7ece0] font-medium leading-relaxed text-sm sm:text-base">
-              KökKoç'a hoş geldiniz. Eğitim ekosistemimize erişmek için lütfen kimlik bilgilerinizle giriş yapın.
+              KökKoçluk'a hoş geldiniz. Eğitim ekosistemimize erişmek için lütfen kimlik bilgilerinizle giriş yapın.
             </p>
           </div>
 

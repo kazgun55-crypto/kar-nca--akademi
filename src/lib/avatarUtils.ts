@@ -1,4 +1,4 @@
-// Avatar Utilities for KökKoç Student Profiles
+// Avatar Utilities for KökKoçluk Student Profiles
 // Provides age-appropriate, cute, high-quality illustrated avatars and custom image processing
 
 export interface AvatarOption {
