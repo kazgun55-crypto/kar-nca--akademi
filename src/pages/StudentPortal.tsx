@@ -383,7 +383,10 @@ export function StudentPortal() {
     const userRole = localStorage.getItem('userRole');
     const lastViewedId = localStorage.getItem('lastViewedStudentId');
     
-    let id = targetId || queryStudentId;
+    // Students are strictly locked to their own account ID and cannot switch via URL params
+    let id = userRole === 'student'
+      ? localStorage.getItem('currentUserId')
+      : (targetId || queryStudentId);
 
     if (!id) {
       if (userRole === 'student') {
@@ -442,6 +445,7 @@ export function StudentPortal() {
           setStudentId(studentDoc.id);
           if (userRole === 'student') {
             localStorage.setItem('currentUserId', studentDoc.id);
+            try { sessionStorage.setItem('currentUserId', studentDoc.id); } catch {}
           }
         }
         if (Array.isArray(studentDoc.archivedPrograms)) {
@@ -512,7 +516,10 @@ export function StudentPortal() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const queryStudentId = params.get('studentId') || params.get('id') || params.get('student');
-    const initialId = queryStudentId || localStorage.getItem('currentUserId') || '1';
+    const role = localStorage.getItem('userRole');
+    const initialId = role === 'student'
+      ? (localStorage.getItem('currentUserId') || '')
+      : (queryStudentId || localStorage.getItem('currentUserId') || '');
     
     setStudentId(initialId);
     loadData(true, initialId);
@@ -572,20 +579,21 @@ export function StudentPortal() {
 
   const switchStudent = (newId: string) => {
     const userRole = localStorage.getItem('userRole');
+    // Students cannot switch to other students' portals
     if (userRole === 'student') {
-      localStorage.setItem('currentUserId', newId);
+      return;
     }
     localStorage.setItem('lastViewedStudentId', newId);
     setStudentId(newId);
     setShowStudentMenu(false);
-    // Update URL query parameter
+    // Update URL query parameter for teacher/admin view
     const newUrl = `${window.location.pathname}?studentId=${newId}`;
     window.history.pushState({ path: newUrl }, '', newUrl);
     loadData(true, newId);
   };
 
   const getShareUrl = () => {
-    return `${window.location.origin}/portal?studentId=${studentId}`;
+    return `${window.location.origin}/login`;
   };
 
   const copyShareLink = () => {
@@ -1124,7 +1132,7 @@ export function StudentPortal() {
           <button
             onClick={copyShareLink}
             className="px-3.5 py-2 bg-white hover:bg-surface-container-high text-on-surface border border-outline-variant/20 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
-            title="Öğrencinin şifresiz doğrudan girebileceği program linkini kopyala"
+            title="Kullanıcı adı ve şifre ile giriş yapılan portal bağlantısını kopyala"
           >
             {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-primary" />}
             {copiedLink ? 'Kopyalandı!' : 'Linki Kopyala'}

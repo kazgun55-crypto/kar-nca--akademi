@@ -442,19 +442,19 @@ export function MyStudents() {
     }
   }, [activeTab, selectedStudent]);
 
-  const copyStudentLink = (studentId: string, studentName: string) => {
-    const url = `${window.location.origin}/portal?studentId=${studentId}`;
+  const copyStudentLink = (_studentId: string, studentName: string) => {
+    const url = `${window.location.origin}/login`;
     navigator.clipboard.writeText(url).then(() => {
-      showToast(`${studentName} için program bağlantısı kopyalandı! 📋`);
+      showToast(`${studentName} için güvenli giriş bağlantısı kopyalandı!`);
     }).catch(() => {
-      prompt(`${studentName} Program Linki:`, url);
+      prompt(`${studentName} Giriş Bağlantısı:`, url);
     });
   };
 
   const shareStudentWhatsApp = (student: Student) => {
-    const url = `${window.location.origin}/portal?studentId=${student.id}`;
+    const url = `${window.location.origin}/login`;
     const text = encodeURIComponent(
-      `Merhaba ${student.name}! Öğretmeniniz tarafından hazırlanan güncel ders ve ödev programınıza aşağıdaki bağlantıdan anında ulaşabilirsiniz:\n\n${url}`
+      `Merhaba ${student.name}! Öğretmeniniz tarafından hazırlanan güncel ders ve ödev programınıza kullanıcı adı ve şifrenizle giriş yaparak ulaşabilirsiniz:\n\n${url}`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
@@ -1426,7 +1426,7 @@ export function MyStudents() {
                       <button
                         onClick={() => copyStudentLink(student.id, student.name)}
                         className="flex-1 py-2 px-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-xl text-[10px] sm:text-[11px] font-bold flex items-center justify-center gap-1 transition-colors shadow-2xs"
-                        title="Öğrencinin şifresiz girebileceği program linkini kopyala"
+                        title="Öğrencinin şifresiyle giriş yapabileceği portal bağlantısını kopyala"
                       >
                         <Copy className="w-3.5 h-3.5 text-primary" />
                         <span>Link</span>
@@ -1697,13 +1697,13 @@ export function MyStudents() {
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <p className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Öğrenciye Özel Canlı Program Linki</p>
+                          <p className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Öğrenci Giriş Bağlantısı</p>
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Bulutta Canlı
+                            Şifre Korumalı
                           </span>
                         </div>
                         <p className="text-xs text-on-surface font-mono font-bold truncate max-w-xs sm:max-w-md">
-                          {window.location.origin}/portal?studentId={selectedStudent.id}
+                          {window.location.origin}/login
                         </p>
                       </div>
                     </div>
@@ -1712,7 +1712,7 @@ export function MyStudents() {
                       <button
                         onClick={() => copyStudentLink(selectedStudent.id, selectedStudent.name)}
                         className="px-4 py-2.5 bg-white hover:bg-surface-container-high text-on-surface border border-outline-variant/20 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
-                        title="Öğrencinin şifresiz girebileceği bağlantıyı kopyala"
+                        title="Öğrencinin kullanıcı adı ve şifresiyle giriş yapabileceği bağlantıyı kopyala"
                       >
                         <Copy className="w-4 h-4 text-primary" />
                         Linki Kopyala

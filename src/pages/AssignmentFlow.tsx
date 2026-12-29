@@ -123,11 +123,9 @@ export function AssignmentFlow() {
   // 2. Real-time onSnapshot listener from Firebase Firestore
   useEffect(() => {
     if (userRole === 'student') {
-      const params = new URLSearchParams(window.location.search);
-      const queryId = params.get('studentId') || params.get('id') || params.get('student');
-      const studentId = queryId || localStorage.getItem('currentUserId') || '1';
+      const studentId = localStorage.getItem('currentUserId') || '';
+      if (!studentId) return;
       setActiveStudentId(studentId);
-      localStorage.setItem('currentUserId', studentId);
 
       getStudentById(studentId).then(s => {
         if (s) setCurrentStudentName(s.name);

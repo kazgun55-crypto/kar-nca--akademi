@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { LogIn, User, Lock, ArrowRight, ShieldCheck, Sparkles, Mail, CheckCircle2, AlertTriangle, X, KeyRound, Loader2, Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { authenticateUser, seedFirestoreIfEmpty, syncFirestoreToLocalStorage, saveStudentToFirestore, saveTeacherToFirestore } from '../lib/firestoreService';
+import { authenticateUser, seedFirestoreIfEmpty, initGlobalCloudSync, syncFirestoreToLocalStorage, saveStudentToFirestore, saveTeacherToFirestore } from '../lib/firestoreService';
 import { extractErrorMessage } from '../lib/utils';
 
 export function Login() {
   const [role, setRole] = useState<'teacher' | 'student' | 'admin'>('student');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [suggestedRole, setSuggestedRole] = useState<'student' | 'teacher' | 'admin' | null>(null);
@@ -25,20 +26,10 @@ export function Login() {
   const [newPassword, setNewPassword] = useState('');
 
   useEffect(() => {
-    // Check if user came with a student link ?studentId=... or ?id=...
-    const params = new URLSearchParams(window.location.search);
-    const directStudentId = params.get('studentId') || params.get('id') || params.get('student');
-    if (directStudentId) {
-      localStorage.setItem('userRole', 'student');
-      localStorage.setItem('currentUserId', directStudentId);
-      navigate(`/portal?studentId=${directStudentId}`);
-      return;
-    }
-
     // Sync Firestore data & Seed defaults ONCE if database is fresh
     seedFirestoreIfEmpty();
     syncFirestoreToLocalStorage();
-  }, [navigate]);
+  }, []);
 
   const handleForgotSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,10 +118,11 @@ export function Login() {
 
     setLoading(true);
     try {
-      const result = await authenticateUser(cleanUsername, cleanPassword, role);
+      const result = await authenticateUser(cleanUsername, cleanPassword, role, rememberMe);
       if (result.role !== role) {
         throw new Error(`Girdiğiniz bilgiler ${role === 'student' ? 'Öğrenci' : role === 'teacher' ? 'Öğretmen' : 'Yönetici'} Girişi bölümü ile uyuşmamaktadır.`);
       }
+      initGlobalCloudSync();
       setSuccessMsg(
         result.role === 'admin' 
           ? 'Yönetici girişi başarılı! Yönlendiriliyorsunuz...' 
@@ -366,8 +358,13 @@ export function Login() {
 
               <div className="flex items-center justify-between px-1 pt-1">
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" className="w-4 h-4 rounded border-[#344429]/30 accent-[#344429] focus:ring-[#344429]/20" />
-                  <span className="text-xs font-medium text-[#49523f]">Beni hatırla</span>
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 rounded border-[#344429]/30 accent-[#344429] focus:ring-[#344429]/20"
+                  />
+                  <span className="text-xs font-medium text-[#49523f]">Beni hatırla (bu cihazda)</span>
                 </label>
                 <button 
                   type="button" 

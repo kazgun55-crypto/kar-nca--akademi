@@ -17,36 +17,51 @@ import { Library } from './pages/Library';
 import { TeacherCalendar } from './pages/TeacherCalendar';
 import { Leaderboard } from './pages/Leaderboard';
 import { Resources } from './pages/Resources';
-import { initGlobalCloudSync } from './lib/firestoreService';
+import { initGlobalCloudSync, hasActiveSession, getActiveSessionRole, clearAuthSession } from './lib/firestoreService';
 import { StudyTimerProvider } from './contexts/StudyTimerContext';
 
-function DirectStudentRedirect() {
-  const { studentId } = useParams();
-  if (studentId) {
-    localStorage.setItem('userRole', 'student');
-    localStorage.setItem('currentUserId', studentId);
-    return <Navigate to={`/portal?studentId=${studentId}`} replace />;
-  }
-  return <Navigate to="/portal" replace />;
+function getDefaultHomeForRole(role: 'admin' | 'teacher' | 'student'): string {
+  if (role === 'student') return '/portal';
+  if (role === 'teacher') return '/my-students';
+  return '/';
 }
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const userRole = localStorage.getItem('userRole');
+function DirectStudentRedirect() {
+  // Never grant passwordless login via shared URLs; always route visitors to login.
+  if (hasActiveSession()) {
+    const role = getActiveSessionRole();
+    if (role === 'teacher' || role === 'admin') {
+      const { studentId } = useParams();
+      return <Navigate to={studentId ? `/portal?studentId=${encodeURIComponent(studentId)}` : '/portal'} replace />;
+    }
+    return <Navigate to="/portal" replace />;
+  }
+  clearAuthSession();
+  return <Navigate to="/login" replace />;
+}
+
+function ProtectedRoute({
+  children,
+  allowedRoles,
+}: {
+  children: React.ReactNode;
+  allowedRoles?: Array<'admin' | 'teacher' | 'student'>;
+}) {
   const location = useLocation();
 
-  // If a studentId/id is in query params (e.g. shared link via WhatsApp/SMS/Web), grant instant access
-  const searchParams = new URLSearchParams(location.search);
-  const directStudentId = searchParams.get('studentId') || searchParams.get('id') || searchParams.get('student');
-  if (directStudentId) {
-    if (localStorage.getItem('currentUserId') !== directStudentId || localStorage.getItem('userRole') !== 'student') {
-      localStorage.setItem('userRole', 'student');
-      localStorage.setItem('currentUserId', directStudentId);
-    }
-    return <>{children}</>;
+  if (!hasActiveSession()) {
+    clearAuthSession();
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (!userRole) {
+  const role = getActiveSessionRole();
+  if (!role) {
+    clearAuthSession();
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    return <Navigate to={getDefaultHomeForRole(role)} replace />;
   }
 
   return <>{children}</>;
@@ -54,15 +69,17 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   useEffect(() => {
-    // Start real-time cloud synchronization on every device
-    initGlobalCloudSync();
+    // Only start cloud sync once the visitor has a verified active session
+    if (hasActiveSession()) {
+      initGlobalCloudSync();
+    }
   }, []);
 
   return (
     <Router>
       <StudyTimerProvider>
         <Routes>
-          {/* Direct Public Student Sharing Routes (Zero-barrier for students & parents on any device) */}
+          {/* Shared links always require sign-in before viewing any portal */}
           <Route path="/p/:studentId" element={<DirectStudentRedirect />} />
           <Route path="/program/:studentId" element={<DirectStudentRedirect />} />
           <Route path="/ogrenci/:studentId" element={<DirectStudentRedirect />} />
@@ -71,14 +88,14 @@ export default function App() {
             <ProtectedRoute>
               <Layout>
                 <Routes>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/leaderboard" element={<Leaderboard />} />
-                  <Route path="/teachers" element={<TeacherDirectory />} />
-                  <Route path="/teachers/new" element={<AddTeacher />} />
-                  <Route path="/students" element={<StudentDirectory />} />
-                  <Route path="/students/new" element={<AddStudent />} />
-                  <Route path="/my-students" element={<MyStudents />} />
-                  <Route path="/calendar" element={<TeacherCalendar />} />
+                  <Route path="/" element={<ProtectedRoute allowedRoles={['admin']}><Dashboard /></ProtectedRoute>} />
+                  <Route path="/leaderboard" element={<ProtectedRoute allowedRoles={['admin']}><Leaderboard /></ProtectedRoute>} />
+                  <Route path="/teachers" element={<ProtectedRoute allowedRoles={['admin']}><TeacherDirectory /></ProtectedRoute>} />
+                  <Route path="/teachers/new" element={<ProtectedRoute allowedRoles={['admin']}><AddTeacher /></ProtectedRoute>} />
+                  <Route path="/students" element={<ProtectedRoute allowedRoles={['admin']}><StudentDirectory /></ProtectedRoute>} />
+                  <Route path="/students/new" element={<ProtectedRoute allowedRoles={['admin', 'teacher']}><AddStudent /></ProtectedRoute>} />
+                  <Route path="/my-students" element={<ProtectedRoute allowedRoles={['admin', 'teacher']}><MyStudents /></ProtectedRoute>} />
+                  <Route path="/calendar" element={<ProtectedRoute allowedRoles={['admin', 'teacher']}><TeacherCalendar /></ProtectedRoute>} />
                   <Route path="/portal" element={<StudentPortal />} />
                   <Route path="/library" element={<Library />} />
                   <Route path="/resources" element={<Resources />} />
@@ -87,7 +104,7 @@ export default function App() {
                   <Route path="/enter-trial" element={<EnterTrial />} />
                   <Route path="/analytics" element={<Analytics />} />
                   <Route path="/settings" element={<Settings />} />
-                  <Route path="*" element={<Dashboard />} />
+                  <Route path="*" element={<ProtectedRoute allowedRoles={['admin']}><Dashboard /></ProtectedRoute>} />
                 </Routes>
               </Layout>
             </ProtectedRoute>

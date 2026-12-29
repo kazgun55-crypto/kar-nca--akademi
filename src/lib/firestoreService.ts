@@ -557,13 +557,144 @@ export async function registerUser({
     localStorage.setItem('teachers', JSON.stringify([...existing, teacherData]));
   }
 
-  // Update Auth Session LocalStorage
-  localStorage.setItem('userRole', role);
-  localStorage.setItem('currentUserId', user.uid);
-  localStorage.setItem('currentUserName', name);
-  localStorage.setItem('currentUserEmail', email);
+  establishAuthSession({
+    role,
+    id: user.uid,
+    name,
+    email
+  }, false);
 
   return profileData;
+}
+
+const SESSION_ACTIVE_KEY = 'kokkoc_session_active';
+const SESSION_TOKEN_KEY = 'kokkoc_session_token';
+const REMEMBER_ME_KEY = 'kokkoc_remember_me';
+const REMEMBER_UNTIL_KEY = 'kokkoc_remember_until';
+const AUTH_STORAGE_KEYS = [
+  'userRole',
+  'currentUserId',
+  'currentUserName',
+  'currentUserUsername',
+  'currentUserEmail',
+  'currentUserGrade',
+  'lastViewedStudentId',
+];
+
+function generateSessionToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function establishAuthSession(
+  data: {
+    role: 'admin' | 'teacher' | 'student';
+    id: string;
+    name: string;
+    username?: string;
+    email?: string;
+    grade?: string;
+  },
+  rememberMe = false
+) {
+  const token = generateSessionToken();
+  try {
+    sessionStorage.setItem(SESSION_ACTIVE_KEY, '1');
+    sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    sessionStorage.setItem('userRole', data.role);
+    sessionStorage.setItem('currentUserId', data.id);
+    sessionStorage.setItem('currentUserName', data.name);
+    sessionStorage.setItem('currentUserUsername', data.username || '');
+    sessionStorage.setItem('currentUserEmail', data.email || '');
+    if (data.grade) {
+      sessionStorage.setItem('currentUserGrade', data.grade);
+    } else {
+      sessionStorage.removeItem('currentUserGrade');
+    }
+  } catch {}
+
+  localStorage.setItem('userRole', data.role);
+  localStorage.setItem('currentUserId', data.id);
+  localStorage.setItem('currentUserName', data.name);
+  localStorage.setItem('currentUserUsername', data.username || '');
+  localStorage.setItem('currentUserEmail', data.email || '');
+  if (data.grade) {
+    localStorage.setItem('currentUserGrade', data.grade);
+  } else {
+    localStorage.removeItem('currentUserGrade');
+  }
+  localStorage.removeItem('lastViewedStudentId');
+
+  if (rememberMe) {
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    localStorage.setItem(REMEMBER_ME_KEY, '1');
+    localStorage.setItem(REMEMBER_UNTIL_KEY, String(Date.now() + sevenDaysMs));
+  } else {
+    localStorage.removeItem(REMEMBER_ME_KEY);
+    localStorage.removeItem(REMEMBER_UNTIL_KEY);
+  }
+}
+
+export function hasActiveSession(): boolean {
+  try {
+    if (sessionStorage.getItem(SESSION_ACTIVE_KEY) === '1') {
+      const role = sessionStorage.getItem('userRole') || localStorage.getItem('userRole');
+      const userId = sessionStorage.getItem('currentUserId') || localStorage.getItem('currentUserId');
+      if (role && userId && ['admin', 'teacher', 'student'].includes(role)) {
+        if (localStorage.getItem('userRole') !== role) localStorage.setItem('userRole', role);
+        if (localStorage.getItem('currentUserId') !== userId) localStorage.setItem('currentUserId', userId);
+        return true;
+      }
+    }
+
+    const remembered = localStorage.getItem(REMEMBER_ME_KEY) === '1';
+    const rememberUntil = Number(localStorage.getItem(REMEMBER_UNTIL_KEY) || '0');
+    const storedRole = localStorage.getItem('userRole');
+    const storedId = localStorage.getItem('currentUserId');
+    if (
+      remembered &&
+      rememberUntil > Date.now() &&
+      storedRole &&
+      storedId &&
+      ['admin', 'teacher', 'student'].includes(storedRole)
+    ) {
+      sessionStorage.setItem(SESSION_ACTIVE_KEY, '1');
+      sessionStorage.setItem(SESSION_TOKEN_KEY, generateSessionToken());
+      sessionStorage.setItem('userRole', storedRole);
+      sessionStorage.setItem('currentUserId', storedId);
+      sessionStorage.setItem('currentUserName', localStorage.getItem('currentUserName') || '');
+      sessionStorage.setItem('currentUserUsername', localStorage.getItem('currentUserUsername') || '');
+      sessionStorage.setItem('currentUserEmail', localStorage.getItem('currentUserEmail') || '');
+      const grade = localStorage.getItem('currentUserGrade');
+      if (grade) sessionStorage.setItem('currentUserGrade', grade);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+export function getActiveSessionRole(): 'admin' | 'teacher' | 'student' | null {
+  if (!hasActiveSession()) return null;
+  try {
+    const role = sessionStorage.getItem('userRole') || localStorage.getItem('userRole');
+    if (role === 'admin' || role === 'teacher' || role === 'student') {
+      return role;
+    }
+  } catch {}
+  return null;
+}
+
+export function clearAuthSession() {
+  try {
+    sessionStorage.removeItem(SESSION_ACTIVE_KEY);
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    AUTH_STORAGE_KEYS.forEach((key) => sessionStorage.removeItem(key));
+  } catch {}
+  AUTH_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  localStorage.removeItem(REMEMBER_ME_KEY);
+  localStorage.removeItem(REMEMBER_UNTIL_KEY);
 }
 
 // Helper: Turkish-safe lowercase + NFC normalization for username/email matching
@@ -697,7 +828,8 @@ async function findAccountInFirestore(
 export async function authenticateUser(
   usernameOrEmail: string, 
   passwordInput: string, 
-  selectedRole: 'student' | 'teacher' | 'admin' = 'student'
+  selectedRole: 'student' | 'teacher' | 'admin' = 'student',
+  rememberMe = false
 ) {
   const cleanInput = (usernameOrEmail || '').trim();
   const cleanPass = (passwordInput || '').trim();
@@ -737,11 +869,13 @@ export async function authenticateUser(
     );
 
     if (isAdminPass) {
-      localStorage.setItem('userRole', 'admin');
-      localStorage.setItem('currentUserId', 'admin');
-      localStorage.setItem('currentUserName', 'Sistem Yöneticisi');
-      localStorage.setItem('currentUserUsername', 'admin');
-      localStorage.setItem('currentUserEmail', 'admin@okul.com');
+      establishAuthSession({
+        role: 'admin',
+        id: 'admin',
+        name: 'Sistem Yöneticisi',
+        username: 'admin',
+        email: 'admin@okul.com'
+      }, rememberMe);
       return { role: 'admin', name: 'Sistem Yöneticisi', id: 'admin' };
     } else {
       throw new Error('Hatalı yönetici şifresi. Lütfen şifrenizi kontrol ediniz.');
@@ -764,11 +898,13 @@ export async function authenticateUser(
       const { data: foundTeacher, docId: teacherDocId } = found;
       await verifyAccountPassword(foundTeacher, cleanInput, cleanPass, 'Öğretmen');
 
-      localStorage.setItem('userRole', 'teacher');
-      localStorage.setItem('currentUserId', teacherDocId || foundTeacher.id);
-      localStorage.setItem('currentUserName', foundTeacher.name);
-      localStorage.setItem('currentUserUsername', foundTeacher.username || '');
-      localStorage.setItem('currentUserEmail', foundTeacher.email || '');
+      establishAuthSession({
+        role: 'teacher',
+        id: teacherDocId || foundTeacher.id,
+        name: foundTeacher.name,
+        username: foundTeacher.username || '',
+        email: foundTeacher.email || ''
+      }, rememberMe);
       return { role: 'teacher', name: foundTeacher.name, id: teacherDocId || foundTeacher.id };
     }
 
@@ -804,12 +940,14 @@ export async function authenticateUser(
       const { data: foundStudent, docId: studentDocId } = found;
       await verifyAccountPassword(foundStudent, cleanInput, cleanPass, 'Öğrenci');
 
-      localStorage.setItem('userRole', 'student');
-      localStorage.setItem('currentUserId', studentDocId || foundStudent.id);
-      localStorage.setItem('currentUserName', foundStudent.name);
-      localStorage.setItem('currentUserUsername', foundStudent.username || '');
-      localStorage.setItem('currentUserGrade', foundStudent.grade || '12. Sınıf');
-      localStorage.setItem('currentUserEmail', foundStudent.email || '');
+      establishAuthSession({
+        role: 'student',
+        id: studentDocId || foundStudent.id,
+        name: foundStudent.name,
+        username: foundStudent.username || '',
+        grade: foundStudent.grade || '12. Sınıf',
+        email: foundStudent.email || ''
+      }, rememberMe);
       return { role: 'student', name: foundStudent.name, id: studentDocId || foundStudent.id };
     }
 
@@ -841,12 +979,7 @@ export async function logoutFirebase() {
   try {
     await firebaseSignOut(auth);
   } catch {}
-  localStorage.removeItem('userRole');
-  localStorage.removeItem('currentUserId');
-  localStorage.removeItem('currentUserName');
-  localStorage.removeItem('currentUserUsername');
-  localStorage.removeItem('currentUserEmail');
-  localStorage.removeItem('currentUserGrade');
+  clearAuthSession();
 }
 
 // 5. Realtime Sync & Retrieval Firestore Collections (Shared listeners to prevent quota burn)
