@@ -30,6 +30,51 @@ export interface UserProfile {
   createdAt?: string;
 }
 
+const HEAVY_CACHE_PREFIXES = [
+  'books_',
+  'archived_programs_',
+  'trial_results_detailed_',
+  'trial_results_',
+  'study_sessions_',
+  'daily_study_summary_',
+  'student_resources_',
+  'student_avatar_',
+  'tasks_',
+];
+
+function evictHeavyLocalCaches(excludeKey?: string) {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === excludeKey) continue;
+      if (HEAVY_CACHE_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => {
+      try { localStorage.removeItem(k); } catch {}
+    });
+  } catch {}
+}
+
+function safeLocalStorageSet(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    // Storage quota likely full — evict regenerable heavy caches and retry once
+    evictHeavyLocalCaches(key);
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch {
+      // Still exceeds browser quota (e.g. single oversized payload); skip caching safely
+      return false;
+    }
+  }
+}
+
 // 1. Seed Initial Firestore Data ONCE if database is fresh
 export async function seedFirestoreIfEmpty() {
   try {
@@ -351,27 +396,7 @@ function ensureSharedStudentsListener() {
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((s: any) => !deletedSet.has(s.id));
       cachedStudentsMemory = list;
-      try {
-        localStorage.setItem('students', JSON.stringify(list));
-        // Keep per-student caches warm without triggering extra Firestore reads
-        list.forEach((s: any) => {
-          if (Array.isArray(s.tasks) && s.tasks.length > 0) {
-            localStorage.setItem(`tasks_${s.id}`, JSON.stringify(s.tasks));
-          }
-          if (Array.isArray(s.archivedPrograms) && s.archivedPrograms.length > 0) {
-            localStorage.setItem(`archived_programs_${s.id}`, JSON.stringify(s.archivedPrograms));
-          }
-          if (Array.isArray(s.trialResultsDetailed) && s.trialResultsDetailed.length > 0) {
-            localStorage.setItem(`trial_results_detailed_${s.id}`, JSON.stringify(s.trialResultsDetailed));
-          }
-          if (Array.isArray(s.trialResults) && s.trialResults.length > 0) {
-            localStorage.setItem(`trial_results_${s.id}`, JSON.stringify(s.trialResults));
-          }
-          if (Array.isArray(s.studyResources) && s.studyResources.length > 0) {
-            localStorage.setItem(`student_resources_${s.id}`, JSON.stringify(s.studyResources));
-          }
-        });
-      } catch {}
+      safeLocalStorageSet('students', JSON.stringify(list));
       notifyStudentSubscribers(list);
     }, (err) => {
       markFirestoreQuotaExceeded(err);
@@ -615,25 +640,27 @@ export function establishAuthSession(
     }
   } catch {}
 
-  localStorage.setItem('userRole', data.role);
-  localStorage.setItem('currentUserId', data.id);
-  localStorage.setItem('currentUserName', data.name);
-  localStorage.setItem('currentUserUsername', data.username || '');
-  localStorage.setItem('currentUserEmail', data.email || '');
+  safeLocalStorageSet('userRole', data.role);
+  safeLocalStorageSet('currentUserId', data.id);
+  safeLocalStorageSet('currentUserName', data.name);
+  safeLocalStorageSet('currentUserUsername', data.username || '');
+  safeLocalStorageSet('currentUserEmail', data.email || '');
   if (data.grade) {
-    localStorage.setItem('currentUserGrade', data.grade);
+    safeLocalStorageSet('currentUserGrade', data.grade);
   } else {
-    localStorage.removeItem('currentUserGrade');
+    try { localStorage.removeItem('currentUserGrade'); } catch {}
   }
-  localStorage.removeItem('lastViewedStudentId');
+  try { localStorage.removeItem('lastViewedStudentId'); } catch {}
 
   if (rememberMe) {
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    localStorage.setItem(REMEMBER_ME_KEY, '1');
-    localStorage.setItem(REMEMBER_UNTIL_KEY, String(Date.now() + sevenDaysMs));
+    safeLocalStorageSet(REMEMBER_ME_KEY, '1');
+    safeLocalStorageSet(REMEMBER_UNTIL_KEY, String(Date.now() + sevenDaysMs));
   } else {
-    localStorage.removeItem(REMEMBER_ME_KEY);
-    localStorage.removeItem(REMEMBER_UNTIL_KEY);
+    try {
+      localStorage.removeItem(REMEMBER_ME_KEY);
+      localStorage.removeItem(REMEMBER_UNTIL_KEY);
+    } catch {}
   }
 }
 
@@ -643,8 +670,8 @@ export function hasActiveSession(): boolean {
       const role = sessionStorage.getItem('userRole') || localStorage.getItem('userRole');
       const userId = sessionStorage.getItem('currentUserId') || localStorage.getItem('currentUserId');
       if (role && userId && ['admin', 'teacher', 'student'].includes(role)) {
-        if (localStorage.getItem('userRole') !== role) localStorage.setItem('userRole', role);
-        if (localStorage.getItem('currentUserId') !== userId) localStorage.setItem('currentUserId', userId);
+        if (localStorage.getItem('userRole') !== role) safeLocalStorageSet('userRole', role);
+        if (localStorage.getItem('currentUserId') !== userId) safeLocalStorageSet('currentUserId', userId);
         return true;
       }
     }
@@ -1102,14 +1129,12 @@ export async function updateStudentAvatar(studentId: string, avatarUrl: string):
         }
         return s;
       });
-      localStorage.setItem('students', JSON.stringify(updated));
+      safeLocalStorageSet('students', JSON.stringify(updated));
     } catch {}
 
     // 4. Save direct key for rapid local lookup
-    try {
-      localStorage.setItem(`student_avatar_${canonicalId}`, avatarUrl);
-      localStorage.setItem(`student_avatar_${cleanId}`, avatarUrl);
-    } catch {}
+    safeLocalStorageSet(`student_avatar_${canonicalId}`, avatarUrl);
+    safeLocalStorageSet(`student_avatar_${cleanId}`, avatarUrl);
 
     // 5. Broadcast custom event and storage event so active pages refresh immediately
     if (typeof window !== 'undefined') {
@@ -1124,8 +1149,8 @@ export async function updateStudentAvatar(studentId: string, avatarUrl: string):
     console.error('Error updating student avatar in Firestore:', err);
     // Still save locally even if offline
     try {
-      localStorage.setItem(`student_avatar_${canonicalId}`, avatarUrl);
-      localStorage.setItem(`student_avatar_${cleanId}`, avatarUrl);
+      safeLocalStorageSet(`student_avatar_${canonicalId}`, avatarUrl);
+      safeLocalStorageSet(`student_avatar_${cleanId}`, avatarUrl);
       const existing = JSON.parse(localStorage.getItem('students') || '[]');
       const updated = existing.map((s: any) => {
         if (s.id === canonicalId || s.id === cleanId) {
@@ -1133,7 +1158,7 @@ export async function updateStudentAvatar(studentId: string, avatarUrl: string):
         }
         return s;
       });
-      localStorage.setItem('students', JSON.stringify(updated));
+      safeLocalStorageSet('students', JSON.stringify(updated));
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('student-avatar-updated', {
           detail: { studentId: canonicalId, avatar: avatarUrl }
@@ -1785,7 +1810,7 @@ export async function saveStudentBook(
     const existing: StudentBook[] = JSON.parse(localStorage.getItem(key) || '[]');
     const filtered = existing.filter(b => b.id !== bookId);
     const updated = [bookDoc, ...filtered];
-    localStorage.setItem(key, JSON.stringify(updated));
+    safeLocalStorageSet(key, JSON.stringify(updated));
     window.dispatchEvent(new Event('storage'));
   } catch {}
 
@@ -1803,7 +1828,7 @@ export async function deleteStudentBook(studentId: string, bookId: string): Prom
     const key = `books_${studentId}`;
     const existing: StudentBook[] = JSON.parse(localStorage.getItem(key) || '[]');
     const updated = existing.filter(b => b.id !== bookId);
-    localStorage.setItem(key, JSON.stringify(updated));
+    safeLocalStorageSet(key, JSON.stringify(updated));
     window.dispatchEvent(new Event('storage'));
   } catch {}
 }
@@ -1815,22 +1840,28 @@ export async function getStudentBooks(studentId: string): Promise<StudentBook[]>
     const snap = await getDocs(q);
     if (!snap.empty) {
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as StudentBook));
-      localStorage.setItem(key, JSON.stringify(list));
+      safeLocalStorageSet(key, JSON.stringify(list));
       return list;
     }
   } catch (err) {
     console.warn('getStudentBooks firestore error:', err);
   }
 
-  return JSON.parse(localStorage.getItem(key) || '[]');
+  try {
+    return JSON.parse(localStorage.getItem(key) || '[]');
+  } catch {
+    return [];
+  }
 }
 
 export function subscribeStudentBooks(studentId: string, callback: (books: StudentBook[]) => void) {
   const key = `books_${studentId}`;
-  const local: StudentBook[] = JSON.parse(localStorage.getItem(key) || '[]');
-  if (local.length > 0) {
-    callback(local);
-  }
+  try {
+    const local: StudentBook[] = JSON.parse(localStorage.getItem(key) || '[]');
+    if (local.length > 0) {
+      callback(local);
+    }
+  } catch {}
 
   try {
     const q = query(collection(db, 'books'), where('studentId', '==', studentId));
@@ -1838,11 +1869,15 @@ export function subscribeStudentBooks(studentId: string, callback: (books: Stude
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as StudentBook));
       // Sort by finishDate or createdAt descending
       list.sort((a, b) => (b.finishDate || b.createdAt || '').localeCompare(a.finishDate || a.createdAt || ''));
-      localStorage.setItem(key, JSON.stringify(list));
+      safeLocalStorageSet(key, JSON.stringify(list));
       callback(list);
     }, (err) => {
       console.warn('subscribeStudentBooks firestore error:', err);
-      callback(JSON.parse(localStorage.getItem(key) || '[]'));
+      try {
+        callback(JSON.parse(localStorage.getItem(key) || '[]'));
+      } catch {
+        callback([]);
+      }
     });
   } catch (err) {
     console.warn('subscribeStudentBooks setup error:', err);
@@ -1915,9 +1950,9 @@ export async function saveStudentResource(
   
   const filtered = existingList.filter(r => r.id !== resourceId);
   const updatedList = [fullResource, ...filtered];
-  localStorage.setItem(localKey, JSON.stringify(updatedList));
+  safeLocalStorageSet(localKey, JSON.stringify(updatedList));
   if (cleanId !== canonicalId) {
-    localStorage.setItem(`student_resources_${cleanId}`, JSON.stringify(updatedList));
+    safeLocalStorageSet(`student_resources_${cleanId}`, JSON.stringify(updatedList));
   }
 
   // 2. Dual persistence in Firestore: dedicated collection 'study_resources' and inside 'students' doc
@@ -1977,9 +2012,9 @@ export async function deleteStudentResource(studentId: string, resourceId: strin
   }
 
   const updatedList = existingList.filter(r => r.id !== resourceId);
-  localStorage.setItem(localKey, JSON.stringify(updatedList));
+  safeLocalStorageSet(localKey, JSON.stringify(updatedList));
   if (cleanId !== canonicalId) {
-    localStorage.setItem(`student_resources_${cleanId}`, JSON.stringify(updatedList));
+    safeLocalStorageSet(`student_resources_${cleanId}`, JSON.stringify(updatedList));
   }
 
   try {
@@ -2015,7 +2050,7 @@ export async function getStudentResources(studentId: string): Promise<StudentRes
     const snap = await getDocs(q);
     if (!snap.empty) {
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as StudentResource));
-      localStorage.setItem(localKey, JSON.stringify(list));
+      safeLocalStorageSet(localKey, JSON.stringify(list));
       return list;
     }
 
@@ -2023,7 +2058,7 @@ export async function getStudentResources(studentId: string): Promise<StudentRes
     const sDoc = await getDoc(doc(db, 'students', canonicalId));
     if (sDoc.exists() && Array.isArray(sDoc.data()?.studyResources)) {
       const list = sDoc.data().studyResources;
-      localStorage.setItem(localKey, JSON.stringify(list));
+      safeLocalStorageSet(localKey, JSON.stringify(list));
       return list;
     }
   } catch (err) {
@@ -2077,8 +2112,8 @@ export function subscribeStudentResources(
         if (!snap.empty) {
           const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as StudentResource));
           list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-          localStorage.setItem(`student_resources_${cleanId}`, JSON.stringify(list));
-          localStorage.setItem(`student_resources_${targetDocId}`, JSON.stringify(list));
+          safeLocalStorageSet(`student_resources_${cleanId}`, JSON.stringify(list));
+          safeLocalStorageSet(`student_resources_${targetDocId}`, JSON.stringify(list));
           callback(list);
         }
       }, () => {});
@@ -2089,8 +2124,8 @@ export function subscribeStudentResources(
         if (snap.exists()) {
           const data = snap.data();
           if (data && Array.isArray(data.studyResources)) {
-            localStorage.setItem(`student_resources_${cleanId}`, JSON.stringify(data.studyResources));
-            localStorage.setItem(`student_resources_${targetDocId}`, JSON.stringify(data.studyResources));
+            safeLocalStorageSet(`student_resources_${cleanId}`, JSON.stringify(data.studyResources));
+            safeLocalStorageSet(`student_resources_${targetDocId}`, JSON.stringify(data.studyResources));
             callback(data.studyResources);
           }
         }
@@ -2416,7 +2451,7 @@ export async function saveStudentStudySession(
           }
           return t;
         });
-        localStorage.setItem(tasksKey, JSON.stringify(updatedTaskList));
+        safeLocalStorageSet(tasksKey, JSON.stringify(updatedTaskList));
         await saveStudentTasks(canonicalId, updatedTaskList);
       }
     } catch (err) {
@@ -2424,11 +2459,15 @@ export async function saveStudentStudySession(
     }
   }
 
-  // Save to LocalStorage
-  localStorage.setItem(sessionKey, JSON.stringify(updatedSessions));
-  localStorage.setItem(`study_sessions_${cleanId}`, JSON.stringify(updatedSessions));
-  localStorage.setItem(summaryKey, JSON.stringify(currentSummary));
-  localStorage.setItem(`daily_study_summary_${cleanId}`, JSON.stringify(currentSummary));
+  // Save to LocalStorage safely
+  safeLocalStorageSet(sessionKey, JSON.stringify(updatedSessions));
+  if (cleanId !== canonicalId) {
+    safeLocalStorageSet(`study_sessions_${cleanId}`, JSON.stringify(updatedSessions));
+  }
+  safeLocalStorageSet(summaryKey, JSON.stringify(currentSummary));
+  if (cleanId !== canonicalId) {
+    safeLocalStorageSet(`daily_study_summary_${cleanId}`, JSON.stringify(currentSummary));
+  }
 
   // Update in global students list in localStorage
   try {
@@ -2445,7 +2484,7 @@ export async function saveStudentStudySession(
         }
         return s;
       });
-      localStorage.setItem('students', JSON.stringify(updatedList));
+      safeLocalStorageSet('students', JSON.stringify(updatedList));
     }
   } catch {}
 
@@ -2534,8 +2573,8 @@ export function subscribeStudentStudySessions(
         if (snap.exists()) {
           const data = snap.data();
           if (data && data.dailyStudySummary) {
-            localStorage.setItem(`daily_study_summary_${cleanId}`, JSON.stringify(data.dailyStudySummary));
-            localStorage.setItem(`daily_study_summary_${targetDocId}`, JSON.stringify(data.dailyStudySummary));
+            safeLocalStorageSet(`daily_study_summary_${cleanId}`, JSON.stringify(data.dailyStudySummary));
+            safeLocalStorageSet(`daily_study_summary_${targetDocId}`, JSON.stringify(data.dailyStudySummary));
             callback(initialSessions, data.dailyStudySummary);
           }
         }
