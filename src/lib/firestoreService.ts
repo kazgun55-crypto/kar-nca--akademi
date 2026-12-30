@@ -1225,10 +1225,17 @@ export async function saveStudentTasks(studentId: string, tasks: any[]) {
     console.error('Error saving tasks to Firestore:', err);
   } finally {
     // Local cache update
-    localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(sanitizedTasks));
-    localStorage.setItem(`tasks_${canonicalId}`, JSON.stringify(sanitizedTasks));
+    safeLocalStorageSet(`tasks_${cleanId}`, JSON.stringify(sanitizedTasks));
+    if (canonicalId !== cleanId) {
+      safeLocalStorageSet(`tasks_${canonicalId}`, JSON.stringify(sanitizedTasks));
+    }
 
-    // Update in students list in localStorage
+    // Update in students memory & localStorage
+    if (Array.isArray(cachedStudentsMemory)) {
+      cachedStudentsMemory = cachedStudentsMemory.map((s: any) =>
+        (s.id === canonicalId || s.id === cleanId) ? { ...s, tasks: sanitizedTasks } : s
+      );
+    }
     try {
       const savedStudents = localStorage.getItem('students');
       if (savedStudents) {
@@ -1236,7 +1243,7 @@ export async function saveStudentTasks(studentId: string, tasks: any[]) {
         const updatedList = list.map((s: any) => 
           (s.id === canonicalId || s.id === cleanId) ? { ...s, tasks: sanitizedTasks } : s
         );
-        localStorage.setItem('students', JSON.stringify(updatedList));
+        safeLocalStorageSet('students', JSON.stringify(updatedList));
       }
     } catch {}
 
@@ -1299,7 +1306,7 @@ export async function getStudentById(studentId: string): Promise<any | null> {
     const snap = await getDocs(collection(db, 'students'));
     const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     cachedStudentsMemory = list;
-    try { localStorage.setItem('students', JSON.stringify(list)); } catch {}
+    safeLocalStorageSet('students', JSON.stringify(list));
     return list.find(matchStudent) || null;
   } catch (err) {
     markFirestoreQuotaExceeded(err);
@@ -1319,7 +1326,7 @@ export async function saveGlobalAcademicTasks(tasks: any[]) {
   } catch (err) {
     console.error('Error saving global academic tasks:', err);
   } finally {
-    localStorage.setItem('academic_tasks', JSON.stringify(sanitized));
+    safeLocalStorageSet('academic_tasks', JSON.stringify(sanitized));
   }
 }
 
@@ -1328,7 +1335,7 @@ export async function getGlobalAcademicTasks(): Promise<any[]> {
     const docSnap = await getDoc(doc(db, 'system_data', 'academic_tasks'));
     if (docSnap.exists() && Array.isArray(docSnap.data()?.tasks)) {
       const tasks = docSnap.data().tasks;
-      localStorage.setItem('academic_tasks', JSON.stringify(tasks));
+      safeLocalStorageSet('academic_tasks', JSON.stringify(tasks));
       return tasks;
     }
   } catch (err) {
@@ -1351,7 +1358,7 @@ export async function getStudentTasks(studentId: string): Promise<any[]> {
     const sDoc = await getDoc(doc(db, 'students', cleanId));
     if (sDoc.exists() && Array.isArray(sDoc.data()?.tasks)) {
       const tasks = sDoc.data().tasks;
-      localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(tasks));
+      safeLocalStorageSet(`tasks_${cleanId}`, JSON.stringify(tasks));
       return tasks;
     }
 
@@ -1361,13 +1368,13 @@ export async function getStudentTasks(studentId: string): Promise<any[]> {
       const canonicalDoc = await getDoc(doc(db, 'students', student.id));
       if (canonicalDoc.exists() && Array.isArray(canonicalDoc.data()?.tasks)) {
         const tasks = canonicalDoc.data().tasks;
-        localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(tasks));
-        localStorage.setItem(`tasks_${student.id}`, JSON.stringify(tasks));
+        safeLocalStorageSet(`tasks_${cleanId}`, JSON.stringify(tasks));
+        safeLocalStorageSet(`tasks_${student.id}`, JSON.stringify(tasks));
         return tasks;
       }
       if (Array.isArray(student.tasks)) {
-        localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(student.tasks));
-        localStorage.setItem(`tasks_${student.id}`, JSON.stringify(student.tasks));
+        safeLocalStorageSet(`tasks_${cleanId}`, JSON.stringify(student.tasks));
+        safeLocalStorageSet(`tasks_${student.id}`, JSON.stringify(student.tasks));
         return student.tasks;
       }
     }
@@ -1377,8 +1384,8 @@ export async function getStudentTasks(studentId: string): Promise<any[]> {
     const tDoc = await getDoc(doc(db, 'student_tasks', targetId));
     if (tDoc.exists() && Array.isArray(tDoc.data()?.tasks)) {
       const tasks = tDoc.data().tasks;
-      localStorage.setItem(`tasks_${cleanId}`, JSON.stringify(tasks));
-      localStorage.setItem(`tasks_${targetId}`, JSON.stringify(tasks));
+      safeLocalStorageSet(`tasks_${cleanId}`, JSON.stringify(tasks));
+      if (targetId !== cleanId) safeLocalStorageSet(`tasks_${targetId}`, JSON.stringify(tasks));
       return tasks;
     }
   } catch (err) {
@@ -1556,8 +1563,15 @@ export async function saveStudentArchivedPrograms(studentId: string, archives: a
   } catch (err) {
     console.error('Error saving archived programs to Firestore:', err);
   } finally {
-    localStorage.setItem(`archived_programs_${cleanId}`, JSON.stringify(sanitizedArchives));
-    localStorage.setItem(`archived_programs_${targetId}`, JSON.stringify(sanitizedArchives));
+    if (Array.isArray(cachedStudentsMemory)) {
+      cachedStudentsMemory = cachedStudentsMemory.map((s: any) =>
+        (s.id === targetId || s.id === cleanId) ? { ...s, archivedPrograms: sanitizedArchives } : s
+      );
+    }
+    safeLocalStorageSet(`archived_programs_${cleanId}`, JSON.stringify(sanitizedArchives));
+    if (targetId !== cleanId) {
+      safeLocalStorageSet(`archived_programs_${targetId}`, JSON.stringify(sanitizedArchives));
+    }
     window.dispatchEvent(new Event('storage'));
   }
 }
@@ -1599,9 +1613,9 @@ export async function saveStudentTrials(studentId: string, detailedTrials: any[]
   } catch (err) {
     console.warn('Error saving student trials to Firestore:', err);
   } finally {
-    localStorage.setItem(`trial_results_detailed_${cleanId}`, JSON.stringify(cleanDetailed));
+    safeLocalStorageSet(`trial_results_detailed_${cleanId}`, JSON.stringify(cleanDetailed));
     if (cleanSimple) {
-      localStorage.setItem(`trial_results_${cleanId}`, JSON.stringify(cleanSimple));
+      safeLocalStorageSet(`trial_results_${cleanId}`, JSON.stringify(cleanSimple));
     }
     window.dispatchEvent(new Event('storage'));
   }
@@ -2213,7 +2227,7 @@ export async function saveTeacherMeeting(
     const filtered = existing.filter(m => m.id !== meetingId);
     const updated = [meetingDoc, ...filtered];
     updated.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
-    localStorage.setItem(key, JSON.stringify(updated));
+    safeLocalStorageSet(key, JSON.stringify(updated));
     emitTeacherMeetingsUpdated(meeting.teacherId);
   } catch {}
 
@@ -2273,7 +2287,7 @@ export async function deleteTeacherMeeting(meetingId: string, teacherId: string)
     const key = `teacher_meetings_${teacherId}`;
     const existing: TeacherMeeting[] = safeParseArray(key);
     const updated = existing.filter(m => m.id !== meetingId);
-    localStorage.setItem(key, JSON.stringify(updated));
+    safeLocalStorageSet(key, JSON.stringify(updated));
     emitTeacherMeetingsUpdated(teacherId);
   } catch {}
 
@@ -2315,9 +2329,7 @@ export function subscribeTeacherMeetings(teacherId: string, callback: (meetings:
     unsubSnapshot = onSnapshot(q, (snap) => {
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as TeacherMeeting));
       list.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
-      try {
-        localStorage.setItem(key, JSON.stringify(list));
-      } catch {}
+      safeLocalStorageSet(key, JSON.stringify(list));
       callback(list);
     }, (err) => {
       markFirestoreQuotaExceeded(err);

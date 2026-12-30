@@ -104,6 +104,7 @@ export function StudentPortal() {
   const [syncToast, setSyncToast] = useState<string | null>(null);
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
+  const [isFinishingProgram, setIsFinishingProgram] = useState(false);
   const [activeVideo, setActiveVideo] = useState<string | null>(null);
   const [activeVideoTask, setActiveVideoTask] = useState<Task | null>(null);
   const [selectedVideoIndex, setSelectedVideoIndex] = useState<number>(0);
@@ -887,48 +888,78 @@ export function StudentPortal() {
   };
 
   const finishProgram = async () => {
-    if (tasks.length === 0) return;
+    if (tasks.length === 0 || isFinishingProgram) return;
 
-    const completedCount = tasks.filter(t => t.completed).length;
-    const rate = Math.round((completedCount / tasks.length) * 100);
+    setIsFinishingProgram(true);
+    try {
+      const targetId = studentId || localStorage.getItem('currentUserId') || '';
+      const tasksSnapshot = [...tasks];
+      const completedCount = tasksSnapshot.filter(t => t.completed).length;
+      const rate = Math.round((completedCount / tasksSnapshot.length) * 100);
 
-    const newArchive: ArchivedProgram = {
-      id: Math.random().toString(36).substr(2, 9),
-      endDate: new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
-      tasks: [...tasks],
-      completionRate: rate
-    };
+      const newArchive: ArchivedProgram = {
+        id: Math.random().toString(36).substr(2, 9),
+        endDate: new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        tasks: tasksSnapshot,
+        completionRate: rate
+      };
 
-    const updatedArchives = [newArchive, ...archivedPrograms];
-    setArchivedPrograms(updatedArchives);
-    await saveStudentArchivedPrograms(studentId, updatedArchives);
+      const updatedArchives = [newArchive, ...archivedPrograms];
+      setArchivedPrograms(updatedArchives);
+      setTasks([]);
+      setTodayTasks([]);
+      setShowFinishConfirm(false);
 
-    // Clear current tasks in state and Firestore
-    setTasks([]);
-    setTodayTasks([]);
-    await saveStudentTasks(studentId, []);
-    setShowFinishConfirm(false);
+      if (targetId) {
+        await Promise.race([
+          Promise.all([
+            saveStudentArchivedPrograms(targetId, updatedArchives),
+            saveStudentTasks(targetId, [])
+          ]),
+          new Promise((resolve) => setTimeout(resolve, 4000))
+        ]);
+      }
+      setSyncToast('Program başarıyla arşivlendi!');
+      setTimeout(() => setSyncToast(null), 3000);
+    } catch (err) {
+      console.warn('Program bitirme hatası:', err);
+      setSyncToast('Arşivleme sırasında bir sorun oluştu.');
+      setTimeout(() => setSyncToast(null), 3000);
+    } finally {
+      setIsFinishingProgram(false);
+    }
   };
 
   const deleteArchive = async (id: string) => {
     const updated = archivedPrograms.filter(a => a.id !== id);
     setArchivedPrograms(updated);
-    await saveStudentArchivedPrograms(studentId, updated);
+    const targetId = studentId || localStorage.getItem('currentUserId') || '';
+    if (targetId) {
+      try {
+        await saveStudentArchivedPrograms(targetId, updated);
+      } catch {}
+    }
   };
 
   const restoreArchive = async (archive: ArchivedProgram) => {
-    setTasks(archive.tasks);
-    await saveStudentTasks(studentId, archive.tasks);
-    
-    // Remove from archive
+    const targetId = studentId || localStorage.getItem('currentUserId') || '';
     const updatedArchives = archivedPrograms.filter(a => a.id !== archive.id);
+    setTasks(archive.tasks);
     setArchivedPrograms(updatedArchives);
-    await saveStudentArchivedPrograms(studentId, updatedArchives);
 
     // Update today's tasks view
     const dayIndex = new Date().getDay();
     const todayName = DAYS_TR[dayIndex === 0 ? 6 : dayIndex - 1];
     setTodayTasks(archive.tasks.filter((t: Task) => t.day === todayName));
+
+    if (targetId) {
+      try {
+        await Promise.all([
+          saveStudentTasks(targetId, archive.tasks),
+          saveStudentArchivedPrograms(targetId, updatedArchives)
+        ]);
+      } catch {}
+    }
   };
 
   const completedCount = tasks.filter(t => t.completed).length;
@@ -3485,12 +3516,14 @@ export function StudentPortal() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            onClick={() => !isFinishingProgram && setShowFinishConfirm(false)}
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           >
             <motion.div 
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
               className="bg-white rounded-[2.5rem] p-10 max-w-md w-full shadow-2xl text-center space-y-6"
             >
               <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto text-primary">
@@ -3504,16 +3537,21 @@ export function StudentPortal() {
               </div>
               <div className="flex gap-4 pt-4">
                 <button 
+                  type="button"
+                  disabled={isFinishingProgram}
                   onClick={() => setShowFinishConfirm(false)}
-                  className="flex-1 py-4 rounded-2xl font-bold text-on-surface-variant bg-surface-container-high hover:bg-surface-container-highest transition-all"
+                  className="flex-1 py-4 rounded-2xl font-bold text-on-surface-variant bg-surface-container-high hover:bg-surface-container-highest transition-all cursor-pointer disabled:opacity-50"
                 >
                   Vazgeç
                 </button>
                 <button 
+                  type="button"
+                  disabled={isFinishingProgram}
                   onClick={finishProgram}
-                  className="flex-1 py-4 rounded-2xl font-bold text-white bg-primary shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all"
+                  className="flex-1 py-4 rounded-2xl font-bold text-white bg-primary shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
                 >
-                  Evet, Bitir
+                  {isFinishingProgram && <RefreshCw className="w-4 h-4 animate-spin" />}
+                  <span>Evet, Bitir</span>
                 </button>
               </div>
             </motion.div>

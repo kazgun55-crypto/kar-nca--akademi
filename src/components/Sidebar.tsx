@@ -34,7 +34,6 @@ const navItems = [
   { icon: BookMarked, label: 'Kaynaklarım', path: '/resources', roles: ['student', 'teacher', 'admin'] },
   { icon: BookOpen, label: 'Kütüphanem', path: '/library', roles: ['student', 'teacher', 'admin'] },
   { icon: ClipboardCheck, label: 'Deneme Gir', path: '/enter-trial', roles: ['student'] },
-  { icon: GraduationCap, label: 'Sınıf Yönetimi', path: '/classes', roles: ['admin'] },
   { icon: BookOpen, label: 'Ödev Akışı', path: '/assignments', roles: ['student'] },
   { icon: BarChart3, label: 'Analiz', path: '/analytics', roles: ['student'] },
   { icon: Settings, label: 'Ayarlar', path: '/settings', roles: ['admin', 'teacher', 'student'] },

@@ -164,8 +164,11 @@ export function MyStudents() {
     if (viewParam === 'trials' || viewParam === 'deneme') {
       setMainViewMode('trial_tracking');
       setView('list');
+    } else {
+      setMainViewMode('students');
+      setView('list');
     }
-  }, [location.search]);
+  }, [location.search, location.key]);
 
   // ⏱️ Öğrenci Çalışma Süreleri & Oturum Takibi (Canlı Senkronizasyon)
   const [selectedStudentDailySummary, setSelectedStudentDailySummary] = useState<DailyStudySummary>({});
@@ -223,6 +226,7 @@ export function MyStudents() {
   // Program modal states
   const [showProgramModal, setShowProgramModal] = useState(false);
   const [showNewWeekModal, setShowNewWeekModal] = useState(false);
+  const [isArchiving, setIsArchiving] = useState(false);
   const [replaceExistingTasks, setReplaceExistingTasks] = useState(false);
   const [selectedDay, setSelectedDay] = useState('Pazartesi');
   const [selectedDays, setSelectedDays] = useState<string[]>(['Pazartesi']);
@@ -813,81 +817,126 @@ export function MyStudents() {
   };
 
   const handleRollOverIncompleteTasks = async () => {
-    if (!selectedStudent) return;
+    if (!selectedStudent || isArchiving) return;
     const incomplete = studentTasks.filter(t => !t.completed);
     if (incomplete.length === 0) {
       showToast('Tebrikler! Geçen haftadan eksik kalan veya yapılmayan ödev bulunmuyor.');
       return;
     }
 
-    // Archive current week first if it had tasks
-    if (studentTasks.length > 0) {
-      const completedCount = studentTasks.filter(t => t.completed).length;
-      const rate = Math.round((completedCount / (studentTasks.length || 1)) * 100);
-      const archiveItem = {
-        id: 'arch_' + Date.now(),
-        endDate: new Date().toLocaleDateString('tr-TR'),
-        completionRate: rate,
-        tasks: [...studentTasks]
-      };
-      const updatedArchives = [archiveItem, ...archivedPrograms];
-      setArchivedPrograms(updatedArchives);
-      await saveStudentArchivedPrograms(selectedStudent.id, updatedArchives);
-    }
+    setIsArchiving(true);
+    try {
+      const targetStudent = selectedStudent;
+      const tasksSnapshot = [...studentTasks];
 
-    const rollOverTasks: Task[] = incomplete.map((t, idx) => ({
-      ...t,
-      id: Math.random().toString(36).substr(2, 9),
-      day: DAYS[idx % 3],
-      topic: t.topic.startsWith('[Telafi]') ? t.topic : `[Telafi] ${t.topic}`,
-      completed: false,
-      correct: undefined,
-      incorrect: undefined,
-      empty: undefined,
-      net: undefined
-    }));
-    setStudentTasks(rollOverTasks);
-    await saveStudentTasks(selectedStudent.id, rollOverTasks);
-    showToast(`${incomplete.length} adet eksik ödev telafi olarak yeni haftalık plana aktarıldı! 🔄`);
-    setShowNewWeekModal(false);
+      // Archive current week first if it had tasks
+      let updatedArchives = archivedPrograms;
+      if (tasksSnapshot.length > 0) {
+        const completedCount = tasksSnapshot.filter(t => t.completed).length;
+        const rate = Math.round((completedCount / (tasksSnapshot.length || 1)) * 100);
+        const archiveItem = {
+          id: 'arch_' + Date.now(),
+          endDate: new Date().toLocaleDateString('tr-TR'),
+          completionRate: rate,
+          tasks: tasksSnapshot
+        };
+        updatedArchives = [archiveItem, ...archivedPrograms];
+        setArchivedPrograms(updatedArchives);
+      }
+
+      const rollOverTasks: Task[] = incomplete.map((t, idx) => ({
+        ...t,
+        id: Math.random().toString(36).substr(2, 9),
+        day: DAYS[idx % 3],
+        topic: t.topic.startsWith('[Telafi]') ? t.topic : `[Telafi] ${t.topic}`,
+        completed: false,
+        correct: undefined,
+        incorrect: undefined,
+        empty: undefined,
+        net: undefined
+      }));
+      setStudentTasks(rollOverTasks);
+      setShowNewWeekModal(false);
+      showToast(`${incomplete.length} adet eksik ödev telafi olarak yeni haftalık plana aktarıldı! 🔄`);
+
+      await Promise.race([
+        Promise.all([
+          tasksSnapshot.length > 0 ? saveStudentArchivedPrograms(targetStudent.id, updatedArchives) : Promise.resolve(),
+          saveStudentTasks(targetStudent.id, rollOverTasks)
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 4000))
+      ]);
+    } catch (err) {
+      console.warn('Eksik ödev aktarma hatası:', err);
+      showToast('İşlem sırasında bir sorun oluştu, lütfen tekrar deneyin.');
+    } finally {
+      setIsArchiving(false);
+    }
   };
 
   const handleArchiveAndStartNewWeek = async () => {
-    if (!selectedStudent) return;
+    if (!selectedStudent || isArchiving) return;
     if (studentTasks.length === 0) {
       showToast('Arşivlenecek görev bulunamadı. Program zaten boş.');
       return;
     }
-    const completedCount = studentTasks.filter(t => t.completed).length;
-    const rate = Math.round((completedCount / (studentTasks.length || 1)) * 100);
-    const archiveItem = {
-      id: 'arch_' + Date.now(),
-      endDate: new Date().toLocaleDateString('tr-TR'),
-      completionRate: rate,
-      tasks: [...studentTasks]
-    };
-    const updatedArchives = [archiveItem, ...archivedPrograms];
-    setArchivedPrograms(updatedArchives);
-    await saveStudentArchivedPrograms(selectedStudent.id, updatedArchives);
-    
-    // Clear tasks for the upcoming week - explicitly empty
-    setStudentTasks([]);
-    await saveStudentTasks(selectedStudent.id, []);
-    showToast('Önceki haftanın programı arşivlendi! Yeni haftalık program sayfası hazır. 🚀');
-    setShowNewWeekModal(false);
 
-    // Immediately trigger AI analysis for the newly archived week so development analysis is up to date
-    setTimeout(() => {
-      runAiAnalysis(selectedStudent, updatedArchives);
-    }, 150);
+    setIsArchiving(true);
+    try {
+      const targetStudent = selectedStudent;
+      const tasksSnapshot = [...studentTasks];
+      const completedCount = tasksSnapshot.filter(t => t.completed).length;
+      const rate = Math.round((completedCount / (tasksSnapshot.length || 1)) * 100);
+      const archiveItem = {
+        id: 'arch_' + Date.now(),
+        endDate: new Date().toLocaleDateString('tr-TR'),
+        completionRate: rate,
+        tasks: tasksSnapshot
+      };
+      const updatedArchives = [archiveItem, ...archivedPrograms];
+      setArchivedPrograms(updatedArchives);
+      setStudentTasks([]);
+      setShowNewWeekModal(false);
+      showToast('Önceki haftanın programı arşivlendi! Yeni haftalık program sayfası hazır. 🚀');
+
+      await Promise.race([
+        Promise.all([
+          saveStudentArchivedPrograms(targetStudent.id, updatedArchives),
+          saveStudentTasks(targetStudent.id, [])
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 4000))
+      ]);
+
+      // Immediately trigger analysis for the newly archived week so development analysis is up to date
+      setTimeout(() => {
+        runAiAnalysis(targetStudent, updatedArchives);
+      }, 150);
+    } catch (err) {
+      console.warn('Program arşivleme hatası:', err);
+      showToast('Arşivleme sırasında bir sorun oluştu, lütfen tekrar deneyin.');
+    } finally {
+      setIsArchiving(false);
+    }
   };
 
   const handleClearCurrentWeek = async () => {
-    if (!selectedStudent) return;
-    setStudentTasks([]);
-    await saveStudentTasks(selectedStudent.id, []);
-    showToast('Mevcut haftalık ödevler temizlendi. Boş program hazır.');
-    setShowNewWeekModal(false);
+    if (!selectedStudent || isArchiving) return;
+    setIsArchiving(true);
+    try {
+      const targetStudent = selectedStudent;
+      setStudentTasks([]);
+      setShowNewWeekModal(false);
+      showToast('Mevcut haftalık ödevler temizlendi. Boş program hazır.');
+      await Promise.race([
+        saveStudentTasks(targetStudent.id, []),
+        new Promise((resolve) => setTimeout(resolve, 4000))
+      ]);
+    } catch (err) {
+      console.warn('Program temizleme hatası:', err);
+      showToast('Program temizlenirken bir sorun oluştu.');
+    } finally {
+      setIsArchiving(false);
+    }
   };
 
   // Meeting Modal State & Handlers
@@ -4036,7 +4085,8 @@ export function MyStudents() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            onClick={() => !isArchiving && setShowNewWeekModal(false)}
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
           >
             <motion.div 
               initial={{ scale: 0.95, y: 20 }}
@@ -4056,8 +4106,10 @@ export function MyStudents() {
                   </div>
                 </div>
                 <button 
+                  type="button"
+                  disabled={isArchiving}
                   onClick={() => setShowNewWeekModal(false)}
-                  className="p-2 text-on-surface-variant hover:text-on-surface rounded-full hover:bg-surface-container-high transition-colors"
+                  className="p-2 text-on-surface-variant hover:text-on-surface rounded-full hover:bg-surface-container-high transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -4066,11 +4118,12 @@ export function MyStudents() {
               <div className="space-y-3">
                 <button
                   type="button"
+                  disabled={isArchiving}
                   onClick={handleArchiveAndStartNewWeek}
-                  className="w-full p-4 rounded-2xl border-2 border-primary/20 hover:border-primary bg-primary/5 hover:bg-primary/10 transition-all text-left flex items-start gap-3.5 group cursor-pointer"
+                  className="w-full p-4 rounded-2xl border-2 border-primary/20 hover:border-primary bg-primary/5 hover:bg-primary/10 transition-all text-left flex items-start gap-3.5 group cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                 >
                   <div className="p-2.5 rounded-xl bg-primary text-white shadow-sm mt-0.5 group-hover:scale-105 transition-transform">
-                    <Archive className="w-4 h-4" />
+                    {isArchiving ? <RotateCw className="w-4 h-4 animate-spin" /> : <Archive className="w-4 h-4" />}
                   </div>
                   <div>
                     <h5 className="font-black text-sm text-primary flex items-center gap-2">
@@ -4085,11 +4138,12 @@ export function MyStudents() {
 
                 <button
                   type="button"
+                  disabled={isArchiving}
                   onClick={handleRollOverIncompleteTasks}
-                  className="w-full p-4 rounded-2xl border-2 border-outline-variant/15 hover:border-secondary bg-surface-container-low hover:bg-secondary/5 transition-all text-left flex items-start gap-3.5 group cursor-pointer"
+                  className="w-full p-4 rounded-2xl border-2 border-outline-variant/15 hover:border-secondary bg-surface-container-low hover:bg-secondary/5 transition-all text-left flex items-start gap-3.5 group cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                 >
                   <div className="p-2.5 rounded-xl bg-secondary text-white shadow-sm mt-0.5 group-hover:scale-105 transition-transform">
-                    <Repeat className="w-4 h-4" />
+                    {isArchiving ? <RotateCw className="w-4 h-4 animate-spin" /> : <Repeat className="w-4 h-4" />}
                   </div>
                   <div>
                     <h5 className="font-black text-sm text-secondary">
@@ -4103,11 +4157,12 @@ export function MyStudents() {
 
                 <button
                   type="button"
+                  disabled={isArchiving}
                   onClick={handleClearCurrentWeek}
-                  className="w-full p-4 rounded-2xl border border-rose-200/50 hover:border-rose-400 bg-rose-50/50 hover:bg-rose-50 transition-all text-left flex items-start gap-3.5 group cursor-pointer"
+                  className="w-full p-4 rounded-2xl border border-rose-200/50 hover:border-rose-400 bg-rose-50/50 hover:bg-rose-50 transition-all text-left flex items-start gap-3.5 group cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                 >
                   <div className="p-2.5 rounded-xl bg-rose-500 text-white shadow-sm mt-0.5 group-hover:scale-105 transition-transform">
-                    <Trash2 className="w-4 h-4" />
+                    {isArchiving ? <RotateCw className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                   </div>
                   <div>
                     <h5 className="font-black text-sm text-rose-600">
@@ -4123,8 +4178,9 @@ export function MyStudents() {
               <div className="flex justify-end pt-2">
                 <button
                   type="button"
+                  disabled={isArchiving}
                   onClick={() => setShowNewWeekModal(false)}
-                  className="px-5 py-2.5 rounded-xl font-bold text-xs bg-surface-container-high text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl font-bold text-xs bg-surface-container-high text-on-surface hover:bg-surface-container-highest transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Vazgeç
                 </button>
